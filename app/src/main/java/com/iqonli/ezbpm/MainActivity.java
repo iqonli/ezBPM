@@ -695,14 +695,31 @@ public class MainActivity extends Activity {
         }
 
         final int slot = sample;
+        final boolean persistedUri;
+        if ((grantFlags & Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0) {
+            boolean persisted = false;
+            try {
+                getContentResolver().takePersistableUriPermission(uri, grantFlags);
+                persisted = true;
+            } catch (SecurityException ignored) {
+                // The decoded PCM cache below keeps this slot available across restarts.
+            }
+            persistedUri = persisted;
+        } else {
+            persistedUri = false;
+        }
+
+        final int slot = sample;
         final int token = ++sampleLoadGeneration[slot];
         backendExecutor.execute(() -> {
             PcmSample decoded = null;
             String failure = null;
             try {
                 decoded = AudioSampleDecoder.decode(getContentResolver(), uri, name);
+                PcmSampleStore.save(getFilesDir(), slot, decoded);
             } catch (Exception error) {
-                failure = error.getMessage() == null ? "未知解码错误" : error.getMessage();
+                failure = error.getMessage() == null ? "未知解码或缓存错误" : error.getMessage();
+                decoded = null;
             }
             final PcmSample loaded = decoded;
             final String errorMessage = failure;
@@ -714,7 +731,7 @@ public class MainActivity extends Activity {
                 }
                 pcmSamples[slot] = loaded;
                 samples[slot] = name;
-                sampleUris[slot] = uri.toString();
+                sampleUris[slot] = persistedUri ? uri.toString() : null;
                 updateSampleDescriptions();
                 saveProjectNow();
                 scheduleHotRender();
@@ -741,34 +758,37 @@ public class MainActivity extends Activity {
 
     private void loadSavedSamples() {
         for (int slot = 0; slot < sampleUris.length; slot++) {
-            String savedUri = sampleUris[slot];
-            if (savedUri == null || savedUri.isEmpty()) continue;
             final int index = slot;
+            final String savedUri = sampleUris[index];
             final int token = ++sampleLoadGeneration[index];
             backendExecutor.execute(() -> {
                 PcmSample decoded = null;
                 String failure = null;
                 try {
-                    decoded = AudioSampleDecoder.decode(getContentResolver(), Uri.parse(savedUri), samples[index]);
+                    decoded = PcmSampleStore.load(getFilesDir(), index, samples[index]);
+                    if (decoded == null && savedUri != null && !savedUri.isEmpty()) {
+                        decoded = AudioSampleDecoder.decode(getContentResolver(), Uri.parse(savedUri), samples[index]);
+                        PcmSampleStore.save(getFilesDir(), index, decoded);
+                    }
                 } catch (Exception error) {
                     failure = error.getMessage() == null ? "无法读取已保存音色" : error.getMessage();
                 }
                 final PcmSample loaded = decoded;
                 final String errorMessage = failure;
                 mainHandler.post(() -> {
-                    if (isFinishing() || isDestroyed() || token != sampleLoadGeneration[index]
-                            || !savedUri.equals(sampleUris[index])) return;
-                    if (loaded == null) {
-                        sampleUris[index] = null;
-                        samples[index] = BuiltInSamples.NAMES[index];
-                        pcmSamples[index] = BuiltInSamples.create(index);
-                        saveProjectNow();
-                        Toast.makeText(this, "音色 " + (index + 1) + " 恢复失败，已使用内置音色", Toast.LENGTH_LONG).show();
-                    } else {
+                    if (isFinishing() || isDestroyed() || token != sampleLoadGeneration[index]) return;
+                    if (loaded != null) {
                         pcmSamples[index] = loaded;
                         if (loaded.truncated) {
                             Toast.makeText(this, "音色 " + (index + 1) + " 已截取前 15 秒", Toast.LENGTH_SHORT).show();
                         }
+                    } else if (savedUri != null && !savedUri.isEmpty()) {
+                        sampleUris[index] = null;
+                        samples[index] = BuiltInSamples.NAMES[index];
+                        pcmSamples[index] = BuiltInSamples.create(index);
+                        PcmSampleStore.delete(getFilesDir(), index);
+                        saveProjectNow();
+                        Toast.makeText(this, "音色 " + (index + 1) + " 恢复失败，已使用内置音色", Toast.LENGTH_LONG).show();
                     }
                     updateSampleDescriptions();
                     scheduleHotRender();

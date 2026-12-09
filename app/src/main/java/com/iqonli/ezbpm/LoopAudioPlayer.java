@@ -35,10 +35,7 @@ public final class LoopAudioPlayer {
                     paused = false;
                     resetOnResume = true;
                     AudioTrack current = track;
-                    if (current != null) {
-                        current.flush();
-                        current.play();
-                    }
+                    if (current != null) current.flush();
                     lock.notifyAll();
                 }
                 return;
@@ -66,10 +63,7 @@ public final class LoopAudioPlayer {
             if (!running || !paused) return;
             paused = false;
             AudioTrack current = track;
-            if (current != null) {
-                if (resetOnResume) current.flush();
-                current.play();
-            }
+            if (current != null && !resetOnResume) current.play();
             lock.notifyAll();
         }
     }
@@ -155,6 +149,7 @@ public final class LoopAudioPlayer {
                         current = pendingLoop;
                         offset = 0;
                         resetOnResume = false;
+                        if (local.getPlayState() != AudioTrack.PLAYSTATE_PLAYING) local.play();
                     }
                 }
                 if (current == null || current.frameCount <= 0) {

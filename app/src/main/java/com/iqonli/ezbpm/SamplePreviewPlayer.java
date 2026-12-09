@@ -3,12 +3,11 @@ package com.iqonli.ezbpm;
 import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioTrack;
-import android.media.MediaPlayer;
 import android.os.Process;
 import android.os.SystemClock;
 
-import java.io.File;
-import java.io.IOException;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 public final class SamplePreviewPlayer {
     interface Track {
@@ -20,9 +19,7 @@ public final class SamplePreviewPlayer {
         void release();
     }
 
-    interface TrackFactory {
-        Track create(int bufferBytes);
-    }
+    interface TrackFactory { Track create(int bufferBytes); }
 
     interface PlaybackRuntime {
         void setAudioThreadPriority();
@@ -30,12 +27,9 @@ public final class SamplePreviewPlayer {
         void sleep(long milliseconds) throws InterruptedException;
     }
 
-    public interface ErrorListener {
-        void onError(String message);
-    }
+    public interface ErrorListener { void onError(String message); }
 
     private static final class Session {
-        final Object lock = new Object();
         volatile boolean cancelled;
         volatile Track track;
         volatile Thread worker;
@@ -45,126 +39,50 @@ public final class SamplePreviewPlayer {
     private final TrackFactory trackFactory;
     private final PlaybackRuntime runtime;
     private final ErrorListener errorListener;
-    private MediaPlayer mediaPlayer;
-    private Session activeSession;
-    private boolean mediaPreparing;
+    private final Set<Session> sessions = ConcurrentHashMap.newKeySet();
     private boolean released;
 
-    public SamplePreviewPlayer() {
-        this(new AndroidTrackFactory(), new AndroidPlaybackRuntime(), null);
-    }
-
+    public SamplePreviewPlayer() { this(new AndroidTrackFactory(), new AndroidPlaybackRuntime(), null); }
     public SamplePreviewPlayer(ErrorListener errorListener) {
         this(new AndroidTrackFactory(), new AndroidPlaybackRuntime(), errorListener);
     }
-
     SamplePreviewPlayer(TrackFactory trackFactory, PlaybackRuntime runtime) {
         this(trackFactory, runtime, null);
     }
-
     SamplePreviewPlayer(TrackFactory trackFactory, PlaybackRuntime runtime, ErrorListener errorListener) {
-        if (trackFactory == null || runtime == null) throw new IllegalArgumentException("试听依赖不能为空");
+        if (trackFactory == null || runtime == null) throw new IllegalArgumentException("Preview dependencies cannot be null");
         this.trackFactory = trackFactory;
         this.runtime = runtime;
         this.errorListener = errorListener;
     }
 
-    /** Plays a bundled or imported source file directly, without resampling or transcoding. */
-    public void play(File source) {
-        stop();
-        if (source == null || !source.isFile()) {
-            reportError("试听文件不存在");
-            return;
-        }
-
-        MediaPlayer player = new MediaPlayer();
-        synchronized (lock) {
-            if (released) {
-                player.release();
-                return;
-            }
-            mediaPlayer = player;
-            mediaPreparing = true;
-        }
-
-        try {
-            player.setAudioAttributes(new AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build());
-            player.setOnPreparedListener(prepared -> {
-                synchronized (lock) {
-                    if (mediaPlayer != prepared || released) {
-                        safeRelease(prepared);
-                        return;
-                    }
-                    mediaPreparing = false;
-                }
-                try {
-                    prepared.start();
-                } catch (RuntimeException error) {
-                    if (clearMediaPlayer(prepared)) reportError(message(error, "无法开始播放"));
-                }
-            });
-            player.setOnCompletionListener(this::clearMediaPlayer);
-            player.setOnErrorListener((failed, what, extra) -> {
-                if (clearMediaPlayer(failed)) {
-                    reportError("MediaPlayer 错误 " + what + "/" + extra);
-                }
-                return true;
-            });
-            player.setDataSource(source.getAbsolutePath());
-            player.prepareAsync();
-        } catch (IOException | RuntimeException error) {
-            if (clearMediaPlayer(player)) reportError(message(error, "无法打开试听文件"));
-        }
-    }
-
-    /** PCM fallback for user-imported samples that no longer have a source file. */
+    /** Each click gets its own preloaded static track; auditions overlap instead of replacing one another. */
     public void play(PcmSample sample) {
-        stop();
         if (sample == null || sample.frameCount() == 0) {
-            reportError("音色尚未载入");
+            reportError("Sample is not loaded");
             return;
         }
         Session session = new Session();
         synchronized (lock) {
             if (released) return;
-            activeSession = session;
+            sessions.add(session);
             Thread worker = new Thread(() -> run(session, sample), "ezBPM-Preview");
             session.worker = worker;
             worker.start();
         }
     }
 
+    /** Stops every active audition, used by Stop and Activity teardown. */
     public void stop() {
-        MediaPlayer oldPlayer;
-        Session oldSession;
-        synchronized (lock) {
-            oldPlayer = mediaPlayer;
-            mediaPlayer = null;
-            mediaPreparing = false;
-            oldSession = activeSession;
-            activeSession = null;
-        }
-        if (oldPlayer != null) safeRelease(oldPlayer);
-        if (oldSession != null) cancel(oldSession);
+        for (Session session : sessions.toArray(new Session[0])) cancel(session);
     }
 
     public boolean isPlaying() {
-        MediaPlayer player;
-        Session session;
-        synchronized (lock) {
-            if (mediaPreparing) return true;
-            player = mediaPlayer;
-            session = activeSession;
+        for (Session session : sessions) {
+            Thread worker = session.worker;
+            if (!session.cancelled && worker != null && worker.isAlive()) return true;
         }
-        if (player != null) {
-            try { if (player.isPlaying()) return true; }
-            catch (RuntimeException ignored) {}
-        }
-        Thread worker = session == null ? null : session.worker;
-        return worker != null && worker.isAlive() && !session.cancelled;
+        return false;
     }
 
     public void release() {
@@ -179,48 +97,34 @@ public final class SamplePreviewPlayer {
         Track track = null;
         try {
             runtime.setAudioThreadPriority();
-            track = trackFactory.create(PcmSample.SAMPLE_RATE * 4 / 10);
-            synchronized (session.lock) {
-                if (session.cancelled) return;
-                session.track = track;
-            }
-            if (!track.isInitialized()) throw new IllegalStateException("AudioTrack 初始化失败");
-
-            synchronized (session.lock) {
-                if (session.cancelled) return;
-                track.play();
-            }
-            int frames = sample.frameCount();
-            for (int offset = 0; offset < frames && !session.cancelled;) {
-                int count = Math.min(2048, frames - offset);
-                writeAll(session, track, toStereo(sample, offset, count));
-                offset += count;
-            }
-            waitForPlayback(session, track, frames);
+            short[] pcm = toStereo(sample);
+            track = trackFactory.create(pcm.length * 2);
+            session.track = track;
+            if (session.cancelled) return;
+            if (!track.isInitialized()) throw new IllegalStateException("AudioTrack initialization failed");
+            writeAll(session, track, pcm);
+            if (session.cancelled) return;
+            track.play();
+            waitForPlayback(session, track, sample.frameCount());
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
         } catch (RuntimeException error) {
-            if (!session.cancelled) reportError(message(error, "PCM 试听失败"));
+            if (!session.cancelled) reportError(message(error, "PCM preview failed"));
         } finally {
             if (track != null) {
-                synchronized (session.lock) {
-                    if (session.track == track) session.track = null;
-                    try { track.stop(); } catch (RuntimeException ignored) {}
-                    try { track.release(); } catch (RuntimeException ignored) {}
-                }
+                try { track.stop(); } catch (RuntimeException ignored) {}
+                try { track.release(); } catch (RuntimeException ignored) {}
             }
-            synchronized (lock) {
-                if (activeSession == session) activeSession = null;
-            }
+            session.track = null;
+            sessions.remove(session);
         }
     }
 
     private void cancel(Session session) {
         session.cancelled = true;
-        synchronized (session.lock) {
-            if (session.track != null) {
-                try { session.track.stop(); } catch (RuntimeException ignored) {}
-            }
+        Track track = session.track;
+        if (track != null) {
+            try { track.stop(); } catch (RuntimeException ignored) {}
         }
         Thread worker = session.worker;
         if (worker != null) worker.interrupt();
@@ -230,13 +134,11 @@ public final class SamplePreviewPlayer {
         int offset = 0;
         while (offset < pcm.length && !session.cancelled) {
             int written = track.write(pcm, offset, pcm.length - offset);
-            if (written < 0) throw new IllegalStateException("AudioTrack.write 返回 " + written);
+            if (written < 0) throw new IllegalStateException("AudioTrack.write returned " + written);
             if (written == 0) runtime.sleep(1L);
             else offset += written;
         }
-        if (!session.cancelled && offset != pcm.length) {
-            throw new IllegalStateException("试听 PCM 数据写入不完整");
-        }
+        if (!session.cancelled && offset != pcm.length) throw new IllegalStateException("Preview PCM write was incomplete");
     }
 
     private void waitForPlayback(Session session, Track track, int frames) throws InterruptedException {
@@ -245,43 +147,25 @@ public final class SamplePreviewPlayer {
         while (!session.cancelled && track.playbackHeadFrames() < frames
                 && runtime.elapsedRealtime() < deadline) runtime.sleep(2L);
         if (!session.cancelled && track.playbackHeadFrames() < frames) {
-            throw new IllegalStateException("试听播放头未走完音频");
+            throw new IllegalStateException("AudioTrack playback head did not reach the end");
         }
     }
 
-    private static short[] toStereo(PcmSample sample, int offset, int frames) {
-        short[] pcm = new short[frames * 2];
-        for (int i = 0; i < frames; i++) {
-            float left = Math.max(-1f, Math.min(1f, sample.left[offset + i]));
-            float right = Math.max(-1f, Math.min(1f, sample.right[offset + i]));
+    private static short[] toStereo(PcmSample sample) {
+        short[] pcm = new short[sample.frameCount() * 2];
+        for (int i = 0; i < sample.frameCount(); i++) {
+            float left = Math.max(-1f, Math.min(1f, sample.left[i]));
+            float right = Math.max(-1f, Math.min(1f, sample.right[i]));
             pcm[i * 2] = (short) Math.round(left * 32767f);
             pcm[i * 2 + 1] = (short) Math.round(right * 32767f);
         }
         return pcm;
     }
 
-    private boolean clearMediaPlayer(MediaPlayer player) {
-        boolean active;
-        synchronized (lock) {
-            active = mediaPlayer == player;
-            if (active) {
-                mediaPlayer = null;
-                mediaPreparing = false;
-            }
-        }
-        safeRelease(player);
-        return active;
-    }
-
-    private static void safeRelease(MediaPlayer player) {
-        try { player.release(); } catch (RuntimeException ignored) {}
-    }
-
     private void reportError(String message) {
         if (errorListener == null) return;
         try { errorListener.onError(message); } catch (RuntimeException ignored) {}
     }
-
     private static String message(Throwable error, String fallback) {
         String detail = error.getMessage();
         return detail == null || detail.trim().isEmpty() ? fallback : detail;
@@ -291,7 +175,7 @@ public final class SamplePreviewPlayer {
         @Override public Track create(int bufferBytes) {
             int minimum = AudioTrack.getMinBufferSize(PcmSample.SAMPLE_RATE,
                     AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT);
-            if (minimum <= 0) throw new IllegalStateException("设备不支持 48 kHz 双声道 PCM 输出");
+            if (minimum <= 0) throw new IllegalStateException("Device does not support 48 kHz stereo PCM output");
             AudioTrack track = new AudioTrack.Builder()
                     .setAudioAttributes(new AudioAttributes.Builder()
                             .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -301,7 +185,7 @@ public final class SamplePreviewPlayer {
                             .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
                             .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
                     .setBufferSizeInBytes(Math.max(bufferBytes, minimum))
-                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .setTransferMode(AudioTrack.MODE_STATIC)
                     .build();
             return new AndroidTrack(track);
         }
@@ -316,19 +200,13 @@ public final class SamplePreviewPlayer {
         }
         @Override public void play() { track.play(); }
         @Override public void stop() { track.stop(); }
-        @Override public long playbackHeadFrames() {
-            return Integer.toUnsignedLong(track.getPlaybackHeadPosition());
-        }
+        @Override public long playbackHeadFrames() { return Integer.toUnsignedLong(track.getPlaybackHeadPosition()); }
         @Override public void release() { track.release(); }
     }
 
     private static final class AndroidPlaybackRuntime implements PlaybackRuntime {
-        @Override public void setAudioThreadPriority() {
-            Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO);
-        }
+        @Override public void setAudioThreadPriority() { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO); }
         @Override public long elapsedRealtime() { return SystemClock.elapsedRealtime(); }
-        @Override public void sleep(long milliseconds) throws InterruptedException {
-            Thread.sleep(milliseconds);
-        }
+        @Override public void sleep(long milliseconds) throws InterruptedException { Thread.sleep(milliseconds); }
     }
 }

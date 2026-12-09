@@ -113,6 +113,6 @@ public final class PcmSampleStore {
     }
 
     private static void validateSlot(int slot) {
-        if (slot < 0 || slot >= 8) throw new IllegalArgumentException("音色槽编号无效");
+        if (slot < 0) throw new IllegalArgumentException("Sample slot index cannot be negative");
     }
 }

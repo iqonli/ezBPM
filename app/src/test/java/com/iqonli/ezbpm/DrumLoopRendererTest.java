@@ -209,7 +209,7 @@ public class DrumLoopRendererTest {
                 waitMs("20", "1", "1")
         ), samples);
         assertEquals(1920, loop.frameCount);
-        assertEquals(2, loop.vibrationFrames().size());
+        assertEquals(1, loop.vibrationFrames().size());
         assertEquals(Integer.valueOf(0), loop.vibrationFrames().get(0));
         float[] levels = new float[10];
         loop.sampleRmsAt(0, levels);

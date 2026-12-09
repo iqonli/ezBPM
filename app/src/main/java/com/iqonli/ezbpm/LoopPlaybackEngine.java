@@ -12,7 +12,15 @@ public final class LoopPlaybackEngine {
  public void pause(){synchronized(lock){if(running)paused=true;lock.notifyAll();}}public void resume(){synchronized(lock){if(running)paused=false;lock.notifyAll();}}
  public void updateLoop(DrumLoopRenderer.RenderedLoop loop){if(loop==null)return;synchronized(lock){if(released)return;pending=loop;if(paused)reset=true;lock.notifyAll();}}
  public boolean isRunning(){return running;}public boolean isPaused(){return running&&paused;}
- public PlaybackPosition getPlaybackPosition(){Sink sink=activeSink;if(!running||sink==null)return null;long head=sink.playbackHeadFrames();synchronized(lock){if(timeline.isEmpty())return null;int selected=0;for(int i=1;i<timeline.size();i++){if(timeline.get(i).start<=head)selected=i;else break;}if(selected>0)timeline.subList(0,selected).clear();Segment s=timeline.get(0);long elapsed=Math.max(0L,head-s.start);return new PlaybackPosition(s.loop,(int)(elapsed%s.loop.frameCount));}}
+ public PlaybackPosition getPlaybackPosition(){
+  Sink sink=activeSink;if(!running||sink==null)return null;
+  long head;try{head=sink.playbackHeadFrames();}catch(RuntimeException released){return null;}
+  synchronized(lock){if(!running||timeline.isEmpty())return null;int selected=0;
+   for(int i=1;i<timeline.size();i++){if(timeline.get(i).start<=head)selected=i;else break;}
+   if(selected>0)timeline.subList(0,selected).clear();Segment s=timeline.get(0);
+   long elapsed=Math.max(0L,head-s.start);return new PlaybackPosition(s.loop,(int)(elapsed%s.loop.frameCount));
+  }
+ }
  public void release(){synchronized(lock){released=true;running=false;paused=false;pending=null;lock.notifyAll();if(worker!=null)worker.interrupt();}}
  private void run(){Sink sink=null;String failure=null;try{sink=factory.open();activeSink=sink;short[] block=new short[4096];int valid=0,written=0,frame=0;long submittedShorts=sink.playbackHeadFrames()*2L;DrumLoopRenderer.RenderedLoop current;synchronized(lock){current=pending;timeline.clear();timeline.add(new Segment(submittedShorts/2L,current));}boolean devicePaused=true;
   while(true){synchronized(lock){if(!running)break;if(paused||reset){if(!devicePaused){sink.pause();devicePaused=true;}if(reset){sink.flush();current=pending;frame=0;valid=written=0;reset=false;submittedShorts=sink.playbackHeadFrames()*2L;timeline.clear();timeline.add(new Segment(submittedShorts/2L,current));}if(paused){lock.wait();continue;}}if(devicePaused){sink.play();devicePaused=false;}if(valid==written&&frame==0&&current!=pending){current=pending;timeline.add(new Segment(submittedShorts/2L,current));}}

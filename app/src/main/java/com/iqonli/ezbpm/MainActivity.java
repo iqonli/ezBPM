@@ -657,7 +657,12 @@ public class MainActivity extends Activity {
         dragOwner=null;dragVisualLayer=null;ghost=null;fabGhost=null;dropPanel=null;draggedId=NO_CARD;hoverAction=0;releaseAction=0;dragOriginalPosition=-1;
         if(addButton!=null)addButton.setVisibility(View.VISIBLE);
     }
+    @Override protected void onResume(){
+        super.onResume();
+        syncVisualUpdates();
+    }
     @Override protected void onPause(){
+        if(mainHandler!=null)mainHandler.removeCallbacks(visualTask);
         if(previewPlayer!=null)previewPlayer.stop();
         if(draggedId!=NO_CARD){releaseAction=0;touchHelper.attachToRecyclerView(null);clearDragViews();touchHelper.attachToRecyclerView(list);}
         super.onPause();
@@ -1253,6 +1258,8 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        playing=false;
+        if(mainHandler!=null)mainHandler.removeCallbacks(visualTask);
         renderGeneration.incrementAndGet();
         startPending = false;
         hotRenderInFlight = false;

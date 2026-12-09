@@ -2,8 +2,17 @@ package com.iqonli.ezbpm;
 import android.media.AudioAttributes;import android.media.AudioFormat;import android.media.AudioTrack;import android.os.Process;import java.util.concurrent.atomic.AtomicInteger;
 public final class SamplePreviewPlayer {
  private final Object lock=new Object();private final AtomicInteger generation=new AtomicInteger();private volatile AudioTrack activeTrack;private volatile Thread worker;
- public void play(PcmSample sample){stop();if(sample==null||sample.frameCount()==0)return;int token=generation.incrementAndGet();Thread t=new Thread(()->run(sample,token),"ezBPM-Preview");synchronized(lock){worker=t;}t.start();}
- public void stop(){generation.incrementAndGet();AudioTrack t=activeTrack;if(t!=null){try{t.pause();}catch(RuntimeException ignored){}try{t.flush();}catch(RuntimeException ignored){}}}
+ public void play(PcmSample sample){
+  if(sample==null||sample.frameCount()==0)return;
+  Thread previous=worker;stop();int token=generation.incrementAndGet();
+  Thread next=new Thread(()->{
+   try{if(previous!=null&&previous!=Thread.currentThread())previous.join();if(token==generation.get())run(sample,token);}
+   catch(InterruptedException interrupted){Thread.currentThread().interrupt();}
+   finally{synchronized(lock){if(worker==Thread.currentThread())worker=null;}}
+  },"ezBPM-Preview");
+  synchronized(lock){worker=next;}next.start();
+ }
+ public void stop(){generation.incrementAndGet();}
  public boolean isPlaying(){Thread t=worker;return t!=null&&t.isAlive();}public void release(){stop();}
  private void run(PcmSample sample,int token){AudioTrack track=null;try{
   Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO);int min=AudioTrack.getMinBufferSize(PcmSample.SAMPLE_RATE,AudioFormat.CHANNEL_OUT_STEREO,AudioFormat.ENCODING_PCM_16BIT);if(min<=0)return;
@@ -18,6 +27,6 @@ public final class SamplePreviewPlayer {
   long deadline=android.os.SystemClock.elapsedRealtime()+sample.frameCount()*1000L/PcmSample.SAMPLE_RATE+1000L;
   while(token==generation.get()&&Integer.toUnsignedLong(track.getPlaybackHeadPosition())<sample.frameCount()&&android.os.SystemClock.elapsedRealtime()<deadline)Thread.sleep(3);
  }catch(InterruptedException e){Thread.currentThread().interrupt();}catch(RuntimeException ignored){}
- finally{if(track!=null){try{track.pause();}catch(RuntimeException ignored){}try{track.flush();}catch(RuntimeException ignored){}track.release();}synchronized(lock){if(activeTrack==track)activeTrack=null;if(worker==Thread.currentThread())worker=null;}}
+ finally{if(track!=null){try{track.pause();}catch(RuntimeException ignored){}try{track.flush();}catch(RuntimeException ignored){}try{track.release();}catch(RuntimeException ignored){}}synchronized(lock){if(activeTrack==track)activeTrack=null;if(worker==Thread.currentThread())worker=null;}}
  }
 }

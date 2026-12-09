@@ -454,7 +454,7 @@ public class MainActivity extends Activity {
         addSample.setContentDescription("Add Sample slot");
         addSample.setOnClickListener(v -> { performHaptic(v, HAPTIC_ACTION); addSampleSlot(); });
         sampleRow.addView(addSample, lp(48, 48));
-        sampleScroll.addView(sampleRow, new HorizontalScrollView.LayoutParams(-2, -2));
+        sampleScroll.addView(sampleRow, new HorizontalScrollView.LayoutParams(samples.length <= 8 ? -1 : -2, -2));
         bank.addView(sampleScroll, lp(-1, 48));
         strip.addView(bank, compact() ? lp(0, -2, 1) : lp(-1, -2));
         if (!compact()) divider(strip);
@@ -470,7 +470,7 @@ public class MainActivity extends Activity {
         strip.addView(transport, compact() ? lp(0, -2, 1) : lp(-1, -2));
         renderButton.setOnClickListener(v -> {
             if (playing) return;
-            locked = !locked; renderButton.setText(locked ? "锁定" : "热渲染"); swap(renderButton);
+            locked = !locked; renderButton.setText(locked ? "Locked" : "Live Render"); swap(renderButton);
             saveProjectDebounced(); updatePlayback();
         });
         playButton.setOnClickListener(v -> {
@@ -666,6 +666,7 @@ public class MainActivity extends Activity {
             updateBatchVibrationButton(state, spec.vibrationValue);
             state.setVisibility(spec.vibrationEnabled ? View.VISIBLE : View.GONE);
             enabled.setOnCheckedChangeListener((buttonView, checked) -> {
+                performHaptic(enabled, HAPTIC_TOGGLE);
                 spec.vibrationEnabled = checked;
                 state.setVisibility(checked ? View.VISIBLE : View.GONE);
             });
@@ -2156,7 +2157,7 @@ public class MainActivity extends Activity {
         actions.addView(paste, lp(0, 48, 1)); actions.addView(confirm, lp(0, 48, 1));
         content.addView(actions, lp(-1, 48));
 
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("编辑Loop").setView(content).create();
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Edit Loop").setView(content).create();
         ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         convert.setOnClickListener(v -> {
             try {

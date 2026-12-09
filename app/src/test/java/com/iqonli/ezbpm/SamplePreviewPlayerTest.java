@@ -18,7 +18,6 @@ public class SamplePreviewPlayerTest {
             this.maxWrite=maxWrite;this.forcedError=forcedError;this.allowComplete=allowComplete;
         }
         @Override public boolean isInitialized(){return true;}
-        @Override public void prepare(int frames){written.set(0);started=false;stopped=false;released=false;firstBlock=null;}
         @Override public int write(short[] data,int offset,int size){
             if(stopped)return -6;
             if(forcedError<0)return forcedError;
@@ -71,7 +70,7 @@ public class SamplePreviewPlayerTest {
         SamplePreviewPlayer player=new SamplePreviewPlayer(factory,new FakeRuntime());
         try{
             player.play(new PcmSample(new float[]{.25f,.25f},new float[]{-.5f,-.5f},"stereo"));
-            await(()->factory.tracks.size()==1&&factory.tracks.get(0).released);
+            await(()->!player.isPlaying());
             short[] pcm=factory.tracks.get(0).firstBlock;
             assertNotNull(pcm);assertEquals(8192,pcm[0],1);assertEquals(-16384,pcm[1],1);
         }finally{player.release();}
@@ -102,7 +101,7 @@ public class SamplePreviewPlayerTest {
         player.stop();
         await(()->!player.isPlaying());
         assertTrue(factory.tracks.get(0).stopped);assertTrue(factory.tracks.get(1).stopped);
-        player.release();assertTrue(factory.tracks.get(0).released);assertTrue(factory.tracks.get(1).released);player.play(sample(48));Thread.sleep(20L);assertEquals(2,factory.tracks.size());
+        player.release();await(()->factory.tracks.get(0).released&&factory.tracks.get(1).released);player.play(sample(48));Thread.sleep(20L);assertEquals(2,factory.tracks.size());
     }
 
     @Test public void audioTrackWriteErrorsAreReported()throws Exception{

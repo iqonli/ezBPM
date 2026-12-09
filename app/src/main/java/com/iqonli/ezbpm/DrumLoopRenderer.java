@@ -7,6 +7,8 @@ import java.util.List;
 public final class DrumLoopRenderer {
     public static final int SAMPLE_RATE = PcmSample.SAMPLE_RATE;
     public static final int MAX_LOOP_SECONDS = 120;
+    public static final int MIN_LOOP_MILLISECONDS = 20;
+    public static final int MIN_LOOP_FRAMES = SAMPLE_RATE * MIN_LOOP_MILLISECONDS / 1000;
     public static final int MAX_LOOP_FRAMES = SAMPLE_RATE * MAX_LOOP_SECONDS;
     private static final float EVENT_GAIN = 0.85f;
     private static final float MAX_PEAK = 0.98f;
@@ -95,6 +97,9 @@ public final class DrumLoopRenderer {
 
         if (cursor <= 0) {
             throw new IllegalArgumentException("循环时长为 0，至少需要一个有效 WAIT 或 BLOCK");
+        }
+        if (cursor < MIN_LOOP_FRAMES) {
+            throw new IllegalArgumentException("循环时长不能短于 20 ms");
         }
         if (cursor > Integer.MAX_VALUE) throw new IllegalArgumentException("循环过长");
 

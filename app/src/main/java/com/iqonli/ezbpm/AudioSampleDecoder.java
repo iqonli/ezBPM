@@ -150,7 +150,9 @@ public final class AudioSampleDecoder {
         buffer.limit(info.offset + info.size);
 
         int bytesPerSample;
-        if (encoding == AudioFormat.ENCODING_PCM_FLOAT) bytesPerSample = 4;
+        if (encoding == AudioFormat.ENCODING_PCM_FLOAT
+                || encoding == AudioFormat.ENCODING_PCM_32BIT) bytesPerSample = 4;
+        else if (encoding == AudioFormat.ENCODING_PCM_24BIT_PACKED) bytesPerSample = 3;
         else if (encoding == AudioFormat.ENCODING_PCM_16BIT) bytesPerSample = 2;
         else if (encoding == AudioFormat.ENCODING_PCM_8BIT) bytesPerSample = 1;
         else throw new IOException("暂不支持该 PCM 编码：" + encoding);
@@ -162,6 +164,15 @@ public final class AudioSampleDecoder {
                 float value;
                 if (encoding == AudioFormat.ENCODING_PCM_FLOAT) {
                     value = buffer.getFloat();
+                } else if (encoding == AudioFormat.ENCODING_PCM_32BIT) {
+                    value = buffer.getInt() / 2147483648.0f;
+                } else if (encoding == AudioFormat.ENCODING_PCM_24BIT_PACKED) {
+                    int b0 = buffer.get() & 0xFF;
+                    int b1 = buffer.get() & 0xFF;
+                    int b2 = buffer.get() & 0xFF;
+                    int packed = b0 | (b1 << 8) | (b2 << 16);
+                    if ((packed & 0x800000) != 0) packed |= 0xFF000000;
+                    value = packed / 8388608.0f;
                 } else if (encoding == AudioFormat.ENCODING_PCM_16BIT) {
                     value = buffer.getShort() / 32768.0f;
                 } else {

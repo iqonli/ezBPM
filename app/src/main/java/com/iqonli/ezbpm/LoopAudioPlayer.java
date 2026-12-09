@@ -116,7 +116,7 @@ public final class LoopAudioPlayer {
                     AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT);
             if (minimum <= 0) throw new IllegalStateException("设备不支持 48 kHz 双声道 PCM 输出");
 
-            int bufferBytes = Math.max(minimum * 2, PcmSample.SAMPLE_RATE * 4 / 2);
+            int bufferBytes = Math.max(minimum, PcmSample.SAMPLE_RATE * 4 / 20);
             local = new AudioTrack.Builder()
                     .setAudioAttributes(new AudioAttributes.Builder()
                             .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -149,9 +149,9 @@ public final class LoopAudioPlayer {
                         current = pendingLoop;
                         offset = 0;
                         resetOnResume = false;
-                        if (local.getPlayState() != AudioTrack.PLAYSTATE_PLAYING) local.play();
                     }
                 }
+                if (local.getPlayState() != AudioTrack.PLAYSTATE_PLAYING) local.play();
                 if (current == null || current.frameCount <= 0) {
                     throw new IllegalStateException("循环缓冲区无有效音频帧");
                 }

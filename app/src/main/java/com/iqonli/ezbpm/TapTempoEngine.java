@@ -26,7 +26,7 @@ public final class TapTempoEngine {
             clearMeasurements();
             lastTapMs = timestampMs;
             acceptedTaps = 1;
-            return result(false, false);
+            return result(false);
         }
 
         long delta = timestampMs - lastTapMs;
@@ -34,11 +34,11 @@ public final class TapTempoEngine {
             clearMeasurements();
             lastTapMs = timestampMs;
             acceptedTaps = 1;
-            return result(true, false);
+            return result(true);
         }
         if (delta < MIN_INTERVAL_MS) {
             // Ignore accidental double taps without moving the reference timestamp.
-            return result(false, false);
+            return result(false);
         }
 
         lastTapMs = timestampMs;
@@ -46,7 +46,7 @@ public final class TapTempoEngine {
         boolean tempoReset = mode == Mode.NORMAL
                 ? addNormalInterval((double) delta)
                 : addSwingInterval((double) delta);
-        return result(tempoReset, false);
+        return result(tempoReset);
     }
 
     public synchronized void setMode(Mode newMode) {
@@ -111,7 +111,7 @@ public final class TapTempoEngine {
         bpm = Double.NaN;
     }
 
-    private Result result(boolean tempoReset, boolean ignored) {
+    private Result result(boolean tempoReset) {
         int intervals = mode == Mode.NORMAL
                 ? normalIntervals.size()
                 : swingBeatLengths.size() * 2 + (pendingSwingInterval == null ? 0 : 1);

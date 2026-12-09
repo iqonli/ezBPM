@@ -756,7 +756,11 @@ public class MainActivity extends Activity {
                 PcmSample decoded = null;
                 String failure = null;
                 try {
-                    decoded = PcmSampleStore.load(getFilesDir(), index, samples[index]);
+                    try {
+                        decoded = PcmSampleStore.load(getFilesDir(), index, samples[index]);
+                    } catch (Exception corruptCache) {
+                        PcmSampleStore.delete(getFilesDir(), index);
+                    }
                     if (decoded == null && savedUri != null && !savedUri.isEmpty()) {
                         decoded = AudioSampleDecoder.decode(getContentResolver(), Uri.parse(savedUri), samples[index]);
                         PcmSampleStore.save(getFilesDir(), index, decoded);
@@ -773,7 +777,7 @@ public class MainActivity extends Activity {
                         if (loaded.truncated) {
                             Toast.makeText(this, "音色 " + (index + 1) + " 已截取前 15 秒", Toast.LENGTH_SHORT).show();
                         }
-                    } else if (savedUri != null && !savedUri.isEmpty()) {
+                    } else if (failure != null || (savedUri != null && !savedUri.isEmpty())) {
                         sampleUris[index] = null;
                         samples[index] = BuiltInSamples.NAMES[index];
                         pcmSamples[index] = BuiltInSamples.create(index);

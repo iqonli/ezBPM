@@ -30,9 +30,9 @@ public class DrumLoopRendererTest {
     @Test public void awaitDoesNotAdvanceAndBlockAdvancesBySampleFrames() {
         PcmSample[] samples = bank(new float[]{0.5f,0.5f,0.5f,0.5f});
         DrumLoopRenderer.RenderedLoop awaitLoop = DrumLoopRenderer.render(
-                Arrays.asList(play(0,false), waitMs("1","1","1")), samples);
+                Arrays.asList(play(0,false), waitMs("20","1","1")), samples);
         DrumLoopRenderer.RenderedLoop blockLoop = DrumLoopRenderer.render(
-                Arrays.asList(play(0,true), waitMs("1","1","1")), samples);
+                Arrays.asList(play(0,true), waitMs("20","1","1")), samples);
         assertEquals(48, awaitLoop.frameCount);
         assertEquals(52, blockLoop.frameCount);
     }
@@ -41,33 +41,33 @@ public class DrumLoopRendererTest {
         float[] sample = new float[16];
         Arrays.fill(sample, 0.1f);
         DrumLoopRenderer.RenderedLoop loop = DrumLoopRenderer.render(
-                Arrays.asList(waitMs("0.7291666667","1","1"), play(0,false),
+                Arrays.asList(waitMs("19.8958333333","1","1"), play(0,false),
                         waitMs("0.1041666667","1","1")), bank(sample));
-        assertEquals(40, loop.frameCount);
+        assertEquals(960, loop.frameCount);
         assertEquals(0.085f, loop.mono[0], 0.0001f);
         assertEquals(0.085f, loop.mono[10], 0.0001f);
         assertEquals(0.0f, loop.mono[11], 0.0001f);
-        assertEquals(0.085f, loop.mono[35], 0.0001f);
-        assertEquals(0.085f, loop.mono[39], 0.0001f);
+        assertEquals(0.085f, loop.mono[955], 0.0001f);
+        assertEquals(0.085f, loop.mono[959], 0.0001f);
     }
 
     @Test public void eventsAtSameTimeAreMixedAndPeakLimited() {
         PcmSample[] samples = bank(new float[]{0.9f,0.9f,0.9f,0.9f});
         DrumLoopRenderer.RenderedLoop loop = DrumLoopRenderer.render(
-                Arrays.asList(play(0,false),play(1,false),waitMs("1","1","1")), samples);
+                Arrays.asList(play(0,false),play(1,false),waitMs("20","1","1")), samples);
         for (float value : loop.mono) assertTrue(value <= 0.98001f && value >= -0.98001f);
         assertTrue(loop.mono[0] > 0.9f);
     }
 
     @Test public void longAsyncSampleIsFoldedAcrossMultipleCycles() {
-        float[] sample = new float[100];
+        float[] sample = new float[2000];
         Arrays.fill(sample, 0.1f);
         DrumLoopRenderer.RenderedLoop loop = DrumLoopRenderer.render(
-                Arrays.asList(waitMs("1","1","1"),play(0,false)), bank(sample));
-        assertEquals(48, loop.frameCount);
-        assertEquals(0.255f, loop.mono[0], 0.0001f); // source frames 0, 48 and 96
+                Arrays.asList(waitMs("20","1","1"),play(0,false)), bank(sample));
+        assertEquals(960, loop.frameCount);
+        assertEquals(0.255f, loop.mono[0], 0.0001f); // source frames 0, 960 and 1920
         assertEquals(0.255f, loop.mono[3], 0.0001f);
-        assertEquals(0.17f, loop.mono[4], 0.0001f);
+        assertEquals(0.17f, loop.mono[80], 0.0001f);
     }
 
     @Test public void invalidPlansAreRejected() {
@@ -85,6 +85,10 @@ public class DrumLoopRendererTest {
             fail("zero duration must fail");
         } catch (IllegalArgumentException expected) { }
         try {
+            DrumLoopRenderer.render(Collections.singletonList(waitMs("1","1","1")), samples);
+            fail("sub-20ms loop must fail");
+        } catch (IllegalArgumentException expected) { }
+        try {
             DrumLoopRenderer.render(Collections.singletonList(waitMs("121000","1","1")), samples);
             fail("overlong loop must fail");
         } catch (IllegalArgumentException expected) { }
@@ -93,7 +97,7 @@ public class DrumLoopRendererTest {
     @Test public void zeroNumeratorIsAllowedOnlyWhenOtherCardsGiveLoopLength() {
         PcmSample[] samples = bank(new float[]{0.1f,0.1f});
         DrumLoopRenderer.RenderedLoop loop = DrumLoopRenderer.render(
-                Arrays.asList(waitMs("500","0","1"),waitMs("1","1","1")), samples);
-        assertEquals(48, loop.frameCount);
+                Arrays.asList(waitMs("500","0","1"),waitMs("20","1","1")), samples);
+        assertEquals(960, loop.frameCount);
     }
 }

@@ -785,12 +785,15 @@ public class MainActivity extends Activity {
     }
     private void resetSample(int slot){
         if(!editable()||slot<0||slot>=8)return;
-        String oldUri=sampleUris[slot];int token=sampleLoadGeneration.incrementAndGet(slot);
+        String oldUri=sampleUris[slot];
+        synchronized(PcmSampleStore.class){
+            sampleLoadGeneration.incrementAndGet(slot);
+            PcmSampleStore.delete(getFilesDir(),slot);
+        }
         if(oldUri!=null)try{getContentResolver().releasePersistableUriPermission(Uri.parse(oldUri),Intent.FLAG_GRANT_READ_URI_PERMISSION);}
         catch(SecurityException|IllegalArgumentException ignored){}
         sampleUris[slot]=null;samples[slot]=BuiltInSamples.NAMES[slot];pcmSamples[slot]=BuiltInSamples.create(slot);
         if(previewPlayer!=null)previewPlayer.stop();
-        sampleExecutor.execute(()->{if(token==sampleLoadGeneration.get(slot))PcmSampleStore.delete(getFilesDir(),slot);});
         updateSampleDescriptions();onProjectEdited();
         Toast.makeText(this,"音色 "+(slot+1)+" 已恢复内置音色",Toast.LENGTH_SHORT).show();
     }
@@ -886,7 +889,9 @@ public class MainActivity extends Activity {
             String failure = null;
             try {
                 decoded = AudioSampleDecoder.decode(this, uri, name);
-                if (token == sampleLoadGeneration.get(slot)) PcmSampleStore.save(getFilesDir(), slot, decoded);
+                synchronized(PcmSampleStore.class) {
+                    if (token == sampleLoadGeneration.get(slot)) PcmSampleStore.save(getFilesDir(), slot, decoded);
+                }
             } catch (Exception error) {
                 failure = error.getMessage() == null ? "未知解码或缓存错误" : error.getMessage();
                 decoded = null;
@@ -946,7 +951,9 @@ public class MainActivity extends Activity {
                     }
                     if (decoded == null && savedUri != null && !savedUri.isEmpty()) {
                         decoded = AudioSampleDecoder.decode(this, Uri.parse(savedUri), samples[index]);
-                        if (token == sampleLoadGeneration.get(index)) PcmSampleStore.save(getFilesDir(), index, decoded);
+                        synchronized(PcmSampleStore.class) {
+                            if (token == sampleLoadGeneration.get(index)) PcmSampleStore.save(getFilesDir(), index, decoded);
+                        }
                     }
                 } catch (Exception error) {
                     failure = error.getMessage() == null ? "无法读取已保存音色" : error.getMessage();

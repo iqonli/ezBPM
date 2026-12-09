@@ -30,6 +30,19 @@ public class PcmSampleStoreTest {
     }
 
 
+    @Test public void deleteRemovesSlotCacheAndAllInterruptedTemporaryFiles() throws Exception {
+        File dir=Files.createTempDirectory("ezbpm-delete").toFile();
+        try{
+            PcmSampleStore.save(dir,0,new PcmSample(new float[]{.1f},"custom"));
+            File cacheDir=new File(dir,"audio-samples");
+            File orphan= new File(cacheDir,"slot-1.pcm123456.tmp");
+            assertTrue(orphan.createNewFile());
+            PcmSampleStore.delete(dir,0);
+            assertNull(PcmSampleStore.load(dir,0,"Kick"));
+            assertFalse(orphan.exists());
+        }finally{deleteRecursively(dir);}
+    }
+
     @Test public void cacheKeepsItsOwnNameAndTruncationMetadata() throws Exception {
         File dir=Files.createTempDirectory("ezbpm-meta").toFile();
         try{

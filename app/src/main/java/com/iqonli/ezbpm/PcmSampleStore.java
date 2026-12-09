@@ -95,8 +95,12 @@ public final class PcmSampleStore {
         validateSlot(slot);
         File target = fileFor(new File(filesDir, "audio-samples"), slot);
         if (target.exists()) target.delete();
-        File temporary = new File(target.getParentFile(), target.getName() + ".tmp");
-        if (temporary.exists()) temporary.delete();
+        File directory = target.getParentFile();
+        File[] temporaryFiles = directory.listFiles((parent, name) ->
+                name.startsWith(target.getName()) && name.endsWith(".tmp"));
+        if (temporaryFiles != null) {
+            for (File temporary : temporaryFiles) temporary.delete();
+        }
     }
 
     private static File fileFor(File directory, int slot) {

@@ -96,7 +96,9 @@ public class DrumLoopRendererTest {
     }
 
     @Test public void awaitCardsShareFollowingBlockProgressGroup() {
-        PcmSample[] samples = bank(new float[]{0.2f,0.2f,0.2f,0.2f});
+        float[] sample = new float[480];
+        Arrays.fill(sample, 0.2f);
+        PcmSample[] samples = bank(sample);
         DrumLoopRenderer.RenderedLoop loop = DrumLoopRenderer.render(Arrays.asList(
                 new DrumLoopRenderer.Card(201L,true,0,false,"BPM","120","1","1"),
                 new DrumLoopRenderer.Card(202L,true,1,false,"BPM","120","1","1"),

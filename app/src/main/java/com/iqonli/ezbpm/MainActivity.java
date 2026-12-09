@@ -375,7 +375,7 @@ public class MainActivity extends Activity {
             b.setContentDescription("音色 " + (i + 1) + "，" + samples[i] + "，点击导入，长按恢复内置音色");
             sampleRow.addView(b, lp(0, 48, 1));
             b.setOnClickListener(v -> { if (editable()) chooseSampleFile(sample); });
-            b.setOnLongClickListener(v -> { if (editable()) resetSample(sample); return true; });
+            b.setOnLongClickListener(v -> { if (editable()) { v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); resetSample(sample); } return true; });
         }
         bank.addView(sampleRow); strip.addView(bank, compact() ? lp(0, -2, 1) : lp(-1, -2));
         if (!compact()) divider(strip);
@@ -429,7 +429,7 @@ public class MainActivity extends Activity {
         multiSelectMode = true;
         selectedCardIds.clear();
         selectedCardIds.add(id);
-        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+        getWindow().getDecorView().performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
         if (adapter != null) adapter.notifyDataSetChanged();
         updateFab();
     }
@@ -543,7 +543,11 @@ public class MainActivity extends Activity {
             CardItem item = cards.get(p);
             h.watermark.setText(item.play ? "PLAY" : "WAIT");
             h.drag.setContentDescription((item.play ? "PLAY" : "WAIT") + "，卡片 " + item.id);
-            h.card.setOnLongClickListener(v -> { if (!editable()) return false; enterMultiSelect(item.id); return true; });
+            h.card.setOnLongClickListener(v -> {
+                if (!editable()) return false;
+                if (multiSelectMode) toggleCardSelection(item.id); else enterMultiSelect(item.id);
+                return true;
+            });
             h.card.setOnClickListener(v -> {
                 if (multiSelectMode) { v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); toggleCardSelection(item.id); }
             });

@@ -1,12 +1,12 @@
 package com.iqonli.ezbpm;
 
-import android.content.ContentResolver;
+import android.content.Context;
 import android.media.MediaCodec;
 import android.media.MediaExtractor;
 import android.media.MediaFormat;
 import android.media.AudioFormat;
 import android.net.Uri;
-import android.os.ParcelFileDescriptor;
+import android.os.SystemClock;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -16,14 +16,15 @@ import java.nio.ByteOrder;
 public final class AudioSampleDecoder {
     public static final int MAX_SECONDS = 15;
     private static final long TIMEOUT_US = 10000L;
+    private static final long MAX_DECODE_MILLIS = 60000L;
 
     private AudioSampleDecoder() {}
 
-    public static PcmSample decode(ContentResolver resolver, Uri uri, String displayName) throws IOException {
-        if (resolver == null || uri == null) throw new IllegalArgumentException("音频 URI 无效");
+    public static PcmSample decode(Context context, Uri uri, String displayName) throws IOException {
+        if (context == null || uri == null) throw new IllegalArgumentException("音频 URI 无效");
+        Context appContext = context.getApplicationContext();
 
         MediaExtractor extractor = new MediaExtractor();
-        ParcelFileDescriptor descriptor = null;
         MediaCodec decoder = null;
         boolean started = false;
         FloatBuilder decoded = new FloatBuilder();
@@ -33,11 +34,10 @@ public final class AudioSampleDecoder {
         boolean inputDone = false;
         boolean outputDone = false;
         boolean truncated = false;
+        long decodeStartedAt = SystemClock.elapsedRealtime();
 
         try {
-            descriptor = resolver.openFileDescriptor(uri, "r");
-            if (descriptor == null) throw new IOException("无法打开所选音频文件");
-            extractor.setDataSource(descriptor.getFileDescriptor());
+            extractor.setDataSource(appContext, uri, null);
 
             int audioTrack = -1;
             MediaFormat inputFormat = null;
@@ -61,6 +61,9 @@ public final class AudioSampleDecoder {
 
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
             while (!outputDone) {
+                if (SystemClock.elapsedRealtime() - decodeStartedAt > MAX_DECODE_MILLIS) {
+                    throw new IOException("音频解码超时");
+                }
                 if (!inputDone) {
                     int inputIndex = decoder.dequeueInputBuffer(TIMEOUT_US);
                     if (inputIndex >= 0) {
@@ -136,9 +139,6 @@ public final class AudioSampleDecoder {
                 try { decoder.release(); } catch (RuntimeException ignored) {}
             }
             try { extractor.release(); } catch (RuntimeException ignored) {}
-            if (descriptor != null) {
-                try { descriptor.close(); } catch (IOException ignored) {}
-            }
         }
     }
 

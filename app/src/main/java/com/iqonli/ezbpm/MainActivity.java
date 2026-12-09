@@ -708,7 +708,7 @@ public class MainActivity extends Activity {
             PcmSample decoded = null;
             String failure = null;
             try {
-                decoded = AudioSampleDecoder.decode(getContentResolver(), uri, name);
+                decoded = AudioSampleDecoder.decode(this, uri, name);
                 PcmSampleStore.save(getFilesDir(), slot, decoded);
             } catch (Exception error) {
                 failure = error.getMessage() == null ? "未知解码或缓存错误" : error.getMessage();
@@ -764,7 +764,7 @@ public class MainActivity extends Activity {
                         PcmSampleStore.delete(getFilesDir(), index);
                     }
                     if (decoded == null && savedUri != null && !savedUri.isEmpty()) {
-                        decoded = AudioSampleDecoder.decode(getContentResolver(), Uri.parse(savedUri), samples[index]);
+                        decoded = AudioSampleDecoder.decode(this, Uri.parse(savedUri), samples[index]);
                         PcmSampleStore.save(getFilesDir(), index, decoded);
                     }
                 } catch (Exception error) {

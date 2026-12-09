@@ -716,7 +716,7 @@ public class MainActivity extends Activity {
 
     private void updateBatchVibrationButton(Button button, boolean enabled) {
         button.setText(batchVibrationName(enabled));
-        button.setBackgroundTintList(ColorStateList.valueOf(enabled ? 0xFF7E57C2 : ACCENT));
+        button.setBackgroundTintList(ColorStateList.valueOf(enabled ? 0xFF9C27B0 : ACCENT));
         button.setTextColor(WHITE);
     }
 
@@ -1217,7 +1217,7 @@ public class MainActivity extends Activity {
     }
 
     private void updatePlaySampleButton(Button button, boolean selected, boolean vibration) {
-        int color = selected ? (vibration ? 0xFF7E57C2 : ACCENT) : 0xFFEEEEEE;
+        int color = selected ? (vibration ? 0xFF9C27B0 : ACCENT) : 0xFFEEEEEE;
         button.setBackgroundTintList(ColorStateList.valueOf(color));
         button.setTextColor(selected ? WHITE : FG);
     }

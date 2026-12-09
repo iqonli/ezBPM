@@ -123,7 +123,7 @@ public final class LoopFormatCodec {
                 if(!"await".equals(mode)&&!"block".equals(mode))throw itemError(i,"mode must be await or block");
                 List<Integer> samples=legacy?Collections.singletonList(integer(f.get("sample"),i,"sample")):parseSampleArray(f.get("samples"),i);
                 validateSamples(samples,i);
-                boolean vibration=optionalBoolean(f.get("vibration"),i,"vibration");
+                boolean vibration=f.containsKey("vibration") && optionalBoolean(f.get("vibration"),i,"vibration");
                 commands.add(Command.play(mode,samples,vibration));
             }else if("wait".equals(type)){
                 exactFields(f,set("type","value","unit","numerator","denominator"),i);
@@ -150,7 +150,6 @@ public final class LoopFormatCodec {
         }
     }
     private static boolean optionalBoolean(Object value,int index,String field){
-        if(value==null)return false;
         if(!(value instanceof Boolean))throw itemError(index,field+" must be true or false");
         return (Boolean)value;
     }

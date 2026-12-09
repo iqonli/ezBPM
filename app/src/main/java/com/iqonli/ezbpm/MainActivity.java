@@ -68,6 +68,7 @@ public class MainActivity extends Activity {
     private CardAdapter adapter;
     private ItemTouchHelper touchHelper;
     private Button renderButton, playButton;
+    private final Button[] sampleButtons = new Button[8];
     private ImageButton addButton;
 
     private static class CardItem {
@@ -124,13 +125,16 @@ public class MainActivity extends Activity {
         out.putParcelableArrayList("cards", saved);
     }
 
+    private boolean compact() { return getResources().getConfiguration().screenHeightDp < 480; }
+
     private void buildScreen() {
         root = column(); root.setBackgroundColor(BG); root.setFocusableInTouchMode(true);
+        int barHeight = compact() ? 48 : 56;
         LinearLayout bar = row(); bar.setPadding(dp(20), 0, dp(12), 0); bar.setBackgroundColor(0xFFFAFAFA);
-        bar.addView(label("ezBPM", 21, FG), lp(0, 56, 1));
+        bar.addView(label("ezBPM", 21, FG), lp(0, barHeight, 1));
         TextView demo = label("UI DEMO", 11, MUTED); demo.setLetterSpacing(.12f);
-        bar.addView(demo, lp(-2, 56));
-        root.addView(bar, lp(-1, 56));
+        bar.addView(demo, lp(-2, barHeight));
+        root.addView(bar, lp(-1, barHeight));
         LinearLayout tabBar = row(); tabBar.setBackgroundColor(WHITE); tabBar.setElevation(dp(2));
         for (int i = 0; i < 2; i++) {
             final int index = i;
@@ -140,9 +144,9 @@ public class MainActivity extends Activity {
             cell.addView(tabs[i], lp(-1, 0, 1));
             indicators[i] = new View(this); cell.addView(indicators[i], lp(-1, 3));
             cell.setOnClickListener(v -> { if (drumPage != (index == 1)) { clearInput(); drumPage = index == 1; renderPage(); } });
-            tabBar.addView(cell, lp(0, 56, 1));
+            tabBar.addView(cell, lp(0, barHeight, 1));
         }
-        root.addView(tabBar, lp(-1, 56));
+        root.addView(tabBar, lp(-1, barHeight));
         pageHost = new FrameLayout(this); root.addView(pageHost, lp(-1, 0, 1));
         setContentView(root); root.requestFocus(); renderPage();
     }
@@ -164,16 +168,16 @@ public class MainActivity extends Activity {
         pageHost.addView(tapSurface, new FrameLayout.LayoutParams(-1, -1));
         LinearLayout center = column(); center.setGravity(Gravity.CENTER);
         TextView caption = label("BPM", 14, MUTED); caption.setLetterSpacing(.18f); caption.setGravity(Gravity.CENTER);
-        center.addView(caption, lp(-1, 32));
+        center.addView(caption, lp(-1, compact() ? 24 : 32));
         tapValue = label(stableBpm == null ? "TAP" : format(stableBpm), 88, FG);
         tapValue.setTypeface(Typeface.create("sans-serif-light", 0)); tapValue.setGravity(Gravity.CENTER);
         tapValue.setAutoSizeTextTypeUniformWithConfiguration(32, 88, 1, TypedValue.COMPLEX_UNIT_SP);
-        center.addView(tapValue, lp(-1, 116));
-        beatMarks = new BeatMarks(this); center.addView(beatMarks, lp(192, 36));
+        center.addView(tapValue, lp(-1, compact() ? 80 : 116));
+        beatMarks = new BeatMarks(this); center.addView(beatMarks, lp(192, compact() ? 0 : 36));
         tapHint = label("跟随节奏，点击任意空白处", 14, MUTED); tapHint.setGravity(Gravity.CENTER);
-        center.addView(tapHint, lp(-1, 40));
+        center.addView(tapHint, lp(-1, compact() ? 24 : 40));
         FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(-1, -1);
-        cp.setMargins(dp(24), 0, dp(24), dp(132)); tapSurface.addView(center, cp);
+        cp.setMargins(dp(24), 0, dp(24), dp(compact() ? 88 : 132)); tapSurface.addView(center, cp);
         tapSurface.setOnClickListener(v -> {
             taps++; beatMarks.invalidate();
             tapHint.setText("已点击 " + taps + " 次 · 测速算法待接入");
@@ -190,7 +194,8 @@ public class MainActivity extends Activity {
         reset.setOnClickListener(v -> { taps = 0; setTapResult(null); tapHint.setText("跟随节奏，点击任意空白处"); beatMarks.invalidate(); });
         LinearLayout scale = row();
         Button half = textButton("× 0.5"), twice = textButton("× 2");
-        scale.addView(half, lp(0, 48, 1)); scale.addView(twice, lp(0, 48, 1)); dock.addView(scale);
+        if (compact()) { first.addView(half, lp(0, 48, 1)); first.addView(twice, lp(0, 48, 1)); }
+        else { scale.addView(half, lp(0, 48, 1)); scale.addView(twice, lp(0, 48, 1)); dock.addView(scale); }
         half.setOnClickListener(v -> { if (stableBpm != null) setTapResult(stableBpm * .5); });
         twice.setOnClickListener(v -> { if (stableBpm != null) setTapResult(stableBpm * 2); });
         FrameLayout.LayoutParams d = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
@@ -218,18 +223,20 @@ public class MainActivity extends Activity {
 
     private void buildDrum() {
         LinearLayout body = column(); pageHost.addView(body, new FrameLayout.LayoutParams(-1, -1));
+        LinearLayout strip = compact() ? row() : column();
+        strip.setBackgroundColor(WHITE); body.addView(strip);
         LinearLayout bank = column(); bank.setPadding(dp(12), dp(10), dp(12), dp(8)); bank.setBackgroundColor(WHITE);
         TextView bankTitle = label("音色", 13, MUTED); bankTitle.setPadding(dp(4), 0, 0, 0);
         bank.addView(bankTitle, lp(-1, 24));
         LinearLayout sampleRow = row();
         for (int i = 0; i < 8; i++) {
             final int sample = i;
-            Button b = button(String.valueOf(i + 1), false); b.setTextSize(17); b.setPadding(0, 0, 0, 0);
+            Button b = button(String.valueOf(i + 1), false); sampleButtons[i] = b; b.setTextSize(17); b.setPadding(0, 0, 0, 0);
             b.setContentDescription("音色 " + (i + 1) + "，" + samples[i] + "，点击加载音频");
             sampleRow.addView(b, lp(0, 48, 1)); b.setOnClickListener(v -> { if (editable()) chooseSampleFile(sample); });
         }
-        bank.addView(sampleRow); body.addView(bank);
-        divider(body);
+        bank.addView(sampleRow); strip.addView(bank, compact() ? lp(0, -2, 1) : lp(-1, -2));
+        if (!compact()) divider(strip);
 
         LinearLayout transport = column(); transport.setPadding(dp(12), dp(8), dp(12), dp(10)); transport.setBackgroundColor(WHITE);
         LinearLayout controls = row();
@@ -238,7 +245,7 @@ public class MainActivity extends Activity {
         playButton = button(playing ? "暂停" : "Play loop", true); playIcon(playButton);
         controls.addView(playButton, lp(0, 48, 1)); transport.addView(controls);
         playbackStatus = label("", 12, MUTED); playbackStatus.setPadding(dp(4), dp(2), 0, 0);
-        transport.addView(playbackStatus, lp(-1, 26)); body.addView(transport);
+        transport.addView(playbackStatus, lp(-1, 26)); strip.addView(transport, compact() ? lp(0, -2, 1) : lp(-1, -2));
         renderButton.setOnClickListener(v -> {
             if (playing) return;
             locked = !locked; renderButton.setText(locked ? "锁定" : "热渲染"); swap(renderButton); updatePlayback();
@@ -293,6 +300,7 @@ public class MainActivity extends Activity {
     private void updatePlayback() {
         playButton.setText(playing ? "暂停" : "Play loop"); playIcon(playButton);
         renderButton.setEnabled(!playing);
+        for (Button sample : sampleButtons) sample.setEnabled(editable());
         addButton.setEnabled(editable()); addButton.setAlpha(editable() ? 1f : .4f);
         playbackStatus.setText(playing ? (locked ? "播放状态演示 · 暂停后可编辑" : "播放状态演示 · 可随时编辑") : "交互演示 · 不输出声音");
     }

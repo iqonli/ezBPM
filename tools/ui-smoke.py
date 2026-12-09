@@ -112,7 +112,7 @@ screenshot("03-drum")
 # Select a long one-shot sample and tap the already-located transport immediately.
 transport = find_text("Play loop")
 tx, ty = bounds(transport)
-tap_desc("PLAY 音色 4")  # Open hat is long enough for the UI automation round trip.
+tap_desc("PLAY 音色 4", 0.0)  # Open hat is long enough for the UI automation round trip.
 adb("shell", "input", "tap", str(tx), str(ty))  # stops the audition without starting a loop
 time.sleep(.25)
 wait_text("Play loop")

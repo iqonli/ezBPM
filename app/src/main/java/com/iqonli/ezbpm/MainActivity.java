@@ -48,6 +48,7 @@ import android.widget.ScrollView;
 import android.widget.LinearLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.TextView;
+import android.widget.Switch;
 import android.widget.Toast;
 
 import org.json.JSONArray;
@@ -70,6 +71,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.Locale;
+import java.math.BigDecimal;
 
 /** Existing ezBPM UI with independent native tempo, decoding, scheduling and playback engines. */
 public class MainActivity extends Activity {
@@ -162,6 +164,14 @@ public class MainActivity extends Activity {
             c.unit = b.getString("unit", "BPM"); c.value = b.getString("value", "120");
             c.numerator = b.getString("n", "1"); c.denominator = b.getString("d", "1"); return c;
         }
+    }
+
+    private static class BatchSpec {
+        boolean play = true;
+        final ArrayList<Integer> samples = new ArrayList<>();
+        int mode = -1;
+        boolean vibrationEnabled, vibrationValue;
+        String value = "", unit = "", numerator = "", denominator = "";
     }
 
     @Override public void onCreate(Bundle state) {
@@ -544,6 +554,208 @@ public class MainActivity extends Activity {
         updateFab();
     }
 
+    private void showBatchReplace() {
+        if (!editable() || !multiSelectMode || selectedCardIds.isEmpty()) return;
+        BatchSpec match = new BatchSpec();
+        BatchSpec replacement = new BatchSpec();
+        LinearLayout content = column();
+        content.setPadding(dp(12), 0, dp(12), dp(8));
+        Button type = textButton("PLAY");
+        LinearLayout matchArea = column();
+        LinearLayout replacementArea = column();
+        Runnable rebuild = () -> {
+            boolean play = match.play;
+            matchArea.removeAllViews();
+            replacementArea.removeAllViews();
+            match.play = play;
+            replacement.play = play;
+            buildBatchSpecCard(matchArea, match, false);
+            buildBatchSpecCard(replacementArea, replacement, true);
+            type.setText(play ? "PLAY" : "WAIT");
+        };
+        LinearLayout firstTitle = row();
+        firstTitle.addView(label("Match all selected", 14, FG), lp(0, 40, 1));
+        type.setOnClickListener(v -> {
+            match.play = !match.play;
+            replacement.play = match.play;
+            rebuild.run();
+        });
+        firstTitle.addView(type, lp(104, 40));
+        content.addView(firstTitle);
+        content.addView(matchArea);
+        TextView replaceLabel = label("Replace with", 14, FG);
+        replaceLabel.setPadding(0, dp(12), 0, dp(6));
+        content.addView(replaceLabel);
+        content.addView(replacementArea);
+        Button apply = button("Replace", true);
+        content.addView(apply, lp(-1, 48));
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.addView(content, new ScrollView.LayoutParams(-1, -2));
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Batch replace").setView(scroll).create();
+        rebuild.run();
+        apply.setOnClickListener(v -> {
+            int matched = 0, changed = 0;
+            for (CardItem card : cards) {
+                if (!selectedCardIds.contains(card.id) || card.play != match.play || !matchesBatch(card, match)) continue;
+                matched++;
+                if (applyBatchReplacement(card, replacement)) changed++;
+            }
+            if (matched == 0) {
+                Toast.makeText(this, "No selected cards matched", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            adapter.notifyDataSetChanged();
+            if (changed > 0) onProjectEdited();
+            performHaptic(apply, HAPTIC_CONFIRM);
+            dialog.dismiss();
+        });
+        dialog.show();
+    }
+
+    private void buildBatchSpecCard(LinearLayout parent, BatchSpec spec, boolean replacement) {
+        LinearLayout panel = column();
+        panel.setPadding(dp(8), dp(6), dp(8), dp(6));
+        panel.setBackground(shape(WHITE, 4));
+        if (spec.play) {
+            LinearLayout modeLine = row();
+            Button mode = textButton(batchModeName(spec.mode));
+            installHaptics(mode, HAPTIC_TOGGLE);
+            mode.setOnClickListener(v -> {
+                spec.mode = spec.mode < 0 ? 0 : spec.mode == 0 ? 1 : -1;
+                mode.setText(batchModeName(spec.mode));
+            });
+            modeLine.addView(label("Mode", 13, MUTED), lp(0, 40, 1));
+            modeLine.addView(mode, lp(112, 40));
+            panel.addView(modeLine);
+
+            ArrayList<Button> sampleChoices = new ArrayList<>();
+            int columns = 4;
+            int rows = Math.max(1, (samples.length + columns - 1) / columns);
+            for (int y = 0; y < rows; y++) {
+                LinearLayout line = row();
+                for (int x = 0; x < columns; x++) {
+                    int slot = y * columns + x;
+                    if (slot >= samples.length) {
+                        line.addView(new View(this), lp(0, 40, 1));
+                        continue;
+                    }
+                    Button sample = button(String.valueOf(slot + 1), spec.samples.contains(slot));
+                    sample.setTextSize(15); sample.setPadding(0, 0, 0, 0);
+                    updateBatchSampleButton(sample, spec.samples.contains(slot));
+                    sample.setOnClickListener(v -> {
+                        if (!spec.samples.remove(Integer.valueOf(slot))) spec.samples.add(slot);
+                        Collections.sort(spec.samples);
+                        updateBatchSampleButtons(sampleChoices, spec);
+                    });
+                    sampleChoices.add(sample);
+                    line.addView(sample, lp(0, 40, 1));
+                }
+                panel.addView(line);
+            }
+
+            LinearLayout vibrationLine = row();
+            Switch enabled = new Switch(this);
+            enabled.setText(replacement ? "Replace vibration" : "Match vibration");
+            enabled.setTextSize(13);
+            enabled.setChecked(spec.vibrationEnabled);
+            Button state = button(batchVibrationName(spec.vibrationValue), spec.vibrationValue);
+            updateBatchVibrationButton(state, spec.vibrationValue);
+            state.setVisibility(spec.vibrationEnabled ? View.VISIBLE : View.GONE);
+            enabled.setOnCheckedChangeListener((buttonView, checked) -> {
+                spec.vibrationEnabled = checked;
+                state.setVisibility(checked ? View.VISIBLE : View.GONE);
+            });
+            state.setOnClickListener(v -> {
+                spec.vibrationValue = !spec.vibrationValue;
+                updateBatchVibrationButton(state, spec.vibrationValue);
+            });
+            vibrationLine.addView(enabled, lp(0, 44, 1));
+            vibrationLine.addView(state, lp(112, 40));
+            panel.addView(vibrationLine);
+        } else {
+            LinearLayout line = row();
+            EditText value = input(spec.value, "WAIT value");
+            EditText numerator = input(spec.numerator, "Numerator");
+            EditText denominator = input(spec.denominator, "Denominator");
+            value.setTextSize(14); numerator.setTextSize(14); denominator.setTextSize(14);
+            value.setGravity(Gravity.CENTER);
+            line.addView(value, lp(0, 44, 1));
+            Button unit = textButton(spec.unit.isEmpty() ? "NONE" : spec.unit);
+            installHaptics(unit, HAPTIC_TOGGLE);
+            unit.setOnClickListener(v -> {
+                spec.unit = spec.unit.isEmpty() ? "BPM" : spec.unit.equalsIgnoreCase("BPM") ? "ms" : "";
+                unit.setText(spec.unit.isEmpty() ? "NONE" : spec.unit);
+            });
+            line.addView(unit, lp(76, 44));
+            line.addView(numerator, lp(48, 44));
+            TextView slash = label("/", 16, MUTED); slash.setGravity(Gravity.CENTER);
+            line.addView(slash, lp(16, 44));
+            line.addView(denominator, lp(48, 44));
+            panel.addView(line);
+            watch(value, x -> spec.value = x.trim());
+            watch(numerator, x -> spec.numerator = x.trim());
+            watch(denominator, x -> spec.denominator = x.trim());
+        }
+        parent.addView(panel, lp(-1, -2));
+    }
+
+    private void updateBatchSampleButtons(ArrayList<Button> choices, BatchSpec spec) {
+        for (int i = 0; i < choices.size(); i++) updateBatchSampleButton(choices.get(i), spec.samples.contains(i));
+    }
+
+    private void updateBatchSampleButton(Button button, boolean selected) {
+        button.setBackgroundTintList(ColorStateList.valueOf(selected ? ACCENT : 0xFFEEEEEE));
+        button.setTextColor(selected ? WHITE : FG);
+    }
+
+    private void updateBatchVibrationButton(Button button, boolean enabled) {
+        button.setText(batchVibrationName(enabled));
+        button.setBackgroundTintList(ColorStateList.valueOf(enabled ? 0xFF7E57C2 : ACCENT));
+        button.setTextColor(WHITE);
+    }
+
+    private String batchVibrationName(boolean enabled) { return enabled ? "Vibration: On" : "Vibration: Off"; }
+    private String batchModeName(int mode) { return mode < 0 ? "NONE" : mode == 0 ? "AWAIT" : "BLOCK"; }
+
+    private boolean matchesBatch(CardItem card, BatchSpec spec) {
+        if (spec.play) {
+            if (!spec.samples.isEmpty() && !new HashSet<>(card.samples).equals(new HashSet<>(spec.samples))) return false;
+            if (spec.mode >= 0 && card.block != (spec.mode == 1)) return false;
+            return !spec.vibrationEnabled || card.vibration == spec.vibrationValue;
+        }
+        return (spec.value.isEmpty() || sameNumber(card.value, spec.value))
+                && (spec.unit.isEmpty() || card.unit.equalsIgnoreCase(spec.unit))
+                && (spec.numerator.isEmpty() || sameNumber(card.numerator, spec.numerator))
+                && (spec.denominator.isEmpty() || sameNumber(card.denominator, spec.denominator));
+    }
+
+    private boolean applyBatchReplacement(CardItem card, BatchSpec spec) {
+        boolean changed = false;
+        if (spec.play) {
+            if (!spec.samples.isEmpty() && !card.samples.equals(spec.samples)) {
+                card.samples = new ArrayList<>(spec.samples); changed = true;
+            }
+            if (spec.mode >= 0 && card.block != (spec.mode == 1)) {
+                card.block = spec.mode == 1; changed = true;
+            }
+            if (spec.vibrationEnabled && card.vibration != spec.vibrationValue) {
+                card.vibration = spec.vibrationValue; changed = true;
+            }
+        } else {
+            if (!spec.value.isEmpty() && !sameNumber(card.value, spec.value)) { card.value = spec.value; changed = true; }
+            if (!spec.unit.isEmpty() && !card.unit.equalsIgnoreCase(spec.unit)) { card.unit = spec.unit; changed = true; }
+            if (!spec.numerator.isEmpty() && !sameNumber(card.numerator, spec.numerator)) { card.numerator = spec.numerator; changed = true; }
+            if (!spec.denominator.isEmpty() && !sameNumber(card.denominator, spec.denominator)) { card.denominator = spec.denominator; changed = true; }
+        }
+        return changed;
+    }
+
+    private boolean sameNumber(String a, String b) {
+        try { return new BigDecimal(a.trim()).compareTo(new BigDecimal(b.trim())) == 0; }
+        catch (RuntimeException invalid) { return a.trim().equals(b.trim()); }
+    }
+
     private void deleteSelectedCards() {
         if (!editable() || selectedCardIds.isEmpty()) return;
         int removed = 0;
@@ -571,8 +783,8 @@ public class MainActivity extends Activity {
         if (multiActionStack != null) {
             multiActionStack.setVisibility(multiSelectMode ? View.VISIBLE : View.GONE);
             for (ImageButton button : multiActionButtons) {
-                button.setEnabled(editable() && !selectedCardIds.isEmpty());
-                button.setAlpha(button.isEnabled() || button == multiActionButtons[3] ? 1f : .4f);
+                button.setEnabled(editable() && (!selectedCardIds.isEmpty() || button == multiActionButtons[3]));
+                button.setAlpha(button.isEnabled() ? 1f : .4f);
             }
         }
     }

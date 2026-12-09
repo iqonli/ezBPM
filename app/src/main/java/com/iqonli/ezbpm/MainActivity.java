@@ -80,6 +80,7 @@ public class MainActivity extends Activity {
         String waitValue = "110.12";
         String numerator = "1";
         String denominator = "1";
+        TextView waitResult;
 
         CardItem(long id, String type) {
             this.id = id;
@@ -436,7 +437,7 @@ public class MainActivity extends Activity {
 
         addTextWatcher(numerator, value -> {
             item.numerator = value;
-            updateWaitResult(item, resultView(card));
+            updateWaitResult(item, item.waitResult);
         });
         addTextWatcher(denominator, value -> {
             item.denominator = value;
@@ -477,6 +478,7 @@ public class MainActivity extends Activity {
         card.addView(inputRow);
 
         TextView result = text("", 14, SECONDARY, Typeface.NORMAL);
+        item.waitResult = result;
         result.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
         result.setSingleLine(true);
         result.setPadding(0, dp(4), dp(2), 0);
@@ -484,11 +486,6 @@ public class MainActivity extends Activity {
         updateWaitResult(item, result);
 
         return card;
-    }
-
-    private TextView resultView(View card) {
-        Object tag = card.getTag(R.id.wait_result);
-        return tag instanceof TextView ? (TextView) tag : null;
     }
 
     private LinearLayout createCard() {

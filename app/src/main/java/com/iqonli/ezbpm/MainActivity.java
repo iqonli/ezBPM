@@ -143,7 +143,7 @@ public class MainActivity extends Activity {
     private DrumLoopRenderer.RenderedLoop vibrationLoop;
     private long lastVibrationElapsed = -1L;
 
-    private static class CardItem {
+    static class CardItem {
         long id;
         boolean play, block, vibration;
         ArrayList<Integer> samples = new ArrayList<>(Collections.singletonList(0));
@@ -169,7 +169,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    private static class BatchSpec {
+    static class BatchSpec {
         boolean play = true;
         final ArrayList<Integer> samples = new ArrayList<>();
         int mode = -1;
@@ -729,7 +729,8 @@ public class MainActivity extends Activity {
     private String batchVibrationName(boolean enabled) { return enabled ? "Vibration: On" : "Vibration: Off"; }
     private String batchModeName(int mode) { return mode < 0 ? "NONE" : mode == 0 ? "AWAIT" : "BLOCK"; }
 
-    private boolean matchesBatch(CardItem card, BatchSpec spec) {
+    static boolean matchesBatch(CardItem card, BatchSpec spec) {
+        if (card.play != spec.play) return false;
         if (spec.play) {
             if (!spec.samples.isEmpty() && !new HashSet<>(card.samples).equals(new HashSet<>(spec.samples))) return false;
             if (spec.mode >= 0 && card.block != (spec.mode == 1)) return false;
@@ -741,7 +742,8 @@ public class MainActivity extends Activity {
                 && (spec.denominator.isEmpty() || sameNumber(card.denominator, spec.denominator));
     }
 
-    private boolean applyBatchReplacement(CardItem card, BatchSpec spec) {
+    static boolean applyBatchReplacement(CardItem card, BatchSpec spec) {
+        if (card.play != spec.play) return false;
         boolean changed = false;
         if (spec.play) {
             if (!spec.samples.isEmpty() && !card.samples.equals(spec.samples)) {
@@ -762,7 +764,7 @@ public class MainActivity extends Activity {
         return changed;
     }
 
-    private boolean sameNumber(String a, String b) {
+    private static boolean sameNumber(String a, String b) {
         try { return new BigDecimal(a.trim()).compareTo(new BigDecimal(b.trim())) == 0; }
         catch (RuntimeException invalid) { return a.trim().equals(b.trim()); }
     }

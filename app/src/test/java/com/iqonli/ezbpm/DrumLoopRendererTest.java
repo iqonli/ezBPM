@@ -41,11 +41,13 @@ public class DrumLoopRendererTest {
         float[] sample = new float[16];
         Arrays.fill(sample, 0.1f);
         DrumLoopRenderer.RenderedLoop loop = DrumLoopRenderer.render(
-                Arrays.asList(waitMs("0.8333333333","1","1"), play(0,false)), bank(sample));
+                Arrays.asList(waitMs("0.7291666667","1","1"), play(0,false),
+                        waitMs("0.1041666667","1","1")), bank(sample));
         assertEquals(40, loop.frameCount);
         assertEquals(0.085f, loop.mono[0], 0.0001f);
-        assertEquals(0.085f, loop.mono[7], 0.0001f);
-        assertEquals(0.0f, loop.mono[8], 0.0001f);
+        assertEquals(0.085f, loop.mono[10], 0.0001f);
+        assertEquals(0.0f, loop.mono[11], 0.0001f);
+        assertEquals(0.085f, loop.mono[35], 0.0001f);
         assertEquals(0.085f, loop.mono[39], 0.0001f);
     }
 
@@ -63,9 +65,9 @@ public class DrumLoopRendererTest {
         DrumLoopRenderer.RenderedLoop loop = DrumLoopRenderer.render(
                 Arrays.asList(waitMs("1","1","1"),play(0,false)), bank(sample));
         assertEquals(48, loop.frameCount);
-        assertEquals(0.17f, loop.mono[0], 0.0001f); // two folded frames, each at 0.085
-        assertEquals(0.17f, loop.mono[3], 0.0001f);
-        assertEquals(0.085f, loop.mono[4], 0.0001f);
+        assertEquals(0.255f, loop.mono[0], 0.0001f); // source frames 0, 48 and 96
+        assertEquals(0.255f, loop.mono[3], 0.0001f);
+        assertEquals(0.17f, loop.mono[4], 0.0001f);
     }
 
     @Test public void invalidPlansAreRejected() {

@@ -8,10 +8,10 @@ public class TapTempoEngineTest {
         TapTempoEngine engine = new TapTempoEngine();
         engine.tap(0);
         engine.tap(500);
-        assertFalse(engine.tap(1000).isStable());
-        TapTempoEngine.Result result = engine.tap(1500);
+        TapTempoEngine.Result result = engine.tap(1000);
         assertTrue(result.isStable());
         assertEquals(120.0, result.bpm, 0.001);
+        assertEquals(120.0, engine.tap(1500).bpm, 0.001);
     }
 
     @Test public void normalUsesMedianAndToleratesSmallJitter() {
@@ -35,10 +35,10 @@ public class TapTempoEngineTest {
         TapTempoEngine.Result reset = engine.tap(1850);
         assertTrue(reset.tempoReset);
         assertFalse(reset.isStable());
-        assertFalse(engine.tap(2200).isStable());
-        TapTempoEngine.Result stable = engine.tap(2550);
+        TapTempoEngine.Result stable = engine.tap(2200);
         assertTrue(stable.isStable());
         assertEquals(60000.0 / 350.0, stable.bpm, 0.001);
+        assertEquals(60000.0 / 350.0, engine.tap(2550).bpm, 0.001);
     }
 
     @Test public void doubleTapDoesNotPolluteIntervalWindow() {
@@ -88,9 +88,13 @@ public class TapTempoEngineTest {
         engine.tap(1000);
         assertEquals(120.0, engine.tap(1375).bpm, 0.001);
 
-        engine.tap(1625); // pair 250 + 250 = 500; still same
-        TapTempoEngine.Result reset = engine.tap(1875); // next pair 250 + 250
-        assertTrue(reset.isStable());
-        assertEquals(120.0, reset.bpm, 0.001);
+        engine.tap(1900); // 525 ms subdivision
+        TapTempoEngine.Result reset = engine.tap(2075); // 175 ms; new pair is 700 ms
+        assertTrue(reset.tempoReset);
+        assertFalse(reset.isStable());
+        engine.tap(2600);
+        TapTempoEngine.Result stable = engine.tap(2775);
+        assertTrue(stable.isStable());
+        assertEquals(60000.0 / 700.0, stable.bpm, 0.001);
     }
 }

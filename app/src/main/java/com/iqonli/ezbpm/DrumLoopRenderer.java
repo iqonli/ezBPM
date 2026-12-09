@@ -102,12 +102,12 @@ public final class DrumLoopRenderer {
         float[] mix = new float[loopFrames];
 
         for (Event event : events) {
-            int start = (int) (event.startFrame % loopFrames);
+            int destination = (int) (event.startFrame % loopFrames);
             float[] source = event.sample.mono;
             for (int i = 0; i < source.length; i++) {
-                int destination = start + i;
-                if (destination >= loopFrames) destination %= loopFrames;
                 mix[destination] += source[i] * EVENT_GAIN;
+                destination++;
+                if (destination == loopFrames) destination = 0;
             }
         }
 

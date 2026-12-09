@@ -110,10 +110,7 @@ public final class SamplePreviewPlayer {
             track = trackFactory.create(staticMode, Math.max(minimum,
                     staticMode ? sample.frameCount() * 4 : minimum));
             synchronized (session.lock) {
-                if (session.cancelled.get()) {
-                    track.release();
-                    return;
-                }
+                if (session.cancelled.get()) return;
                 session.track = track;
             }
             if (!track.isInitialized()) throw new IllegalStateException("音色试听 AudioTrack 初始化失败");

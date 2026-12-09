@@ -191,7 +191,7 @@ tap_text("BLOCK")
 wait_text("AWAIT")
 tap_text("Stop")
 wait_text("Play loop")
-screenshot("05-Stopd")
+screenshot("05-stopped")
 
 # Persist a changed sequence, force-stop, and confirm it returns.
 tap_desc("在底部添加卡片")

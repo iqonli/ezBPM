@@ -33,8 +33,8 @@ public class DrumLoopRendererTest {
                 Arrays.asList(play(0,false), waitMs("20","1","1")), samples);
         DrumLoopRenderer.RenderedLoop blockLoop = DrumLoopRenderer.render(
                 Arrays.asList(play(0,true), waitMs("20","1","1")), samples);
-        assertEquals(48, awaitLoop.frameCount);
-        assertEquals(52, blockLoop.frameCount);
+        assertEquals(960, awaitLoop.frameCount);
+        assertEquals(964, blockLoop.frameCount);
     }
 
     @Test public void asyncTailWrapsIntoBeginningOfLoop() {

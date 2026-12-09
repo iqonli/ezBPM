@@ -196,4 +196,39 @@ public class DrumLoopRendererTest {
     @Test public void invalidSampleValuesAreRejectedAtConstruction() {
         try{new PcmSample(new float[]{Float.NaN},"bad");fail();}catch(IllegalArgumentException expected){}
     }
+    @Test public void multipleSamplesStartTogetherAndBlockUsesLongestDuration() {
+        PcmSample[] samples = new PcmSample[10];
+        for (int i = 0; i < samples.length; i++) {
+            float[] pcm = new float[i == 8 ? 960 : 240];
+            Arrays.fill(pcm, .1f);
+            samples[i] = new PcmSample(pcm, "sample-" + i);
+        }
+        DrumLoopRenderer.RenderedLoop loop = DrumLoopRenderer.render(Arrays.asList(
+                new DrumLoopRenderer.Card(901L, true, Arrays.asList(0, 8), true, true,
+                        "BPM", "120", "1", "1"),
+                waitMs("20", "1", "1")
+        ), samples);
+        assertEquals(1920, loop.frameCount);
+        assertEquals(2, loop.vibrationFrames().size());
+        assertEquals(Integer.valueOf(0), loop.vibrationFrames().get(0));
+        float[] levels = new float[10];
+        loop.sampleRmsAt(0, levels);
+        assertTrue(levels[0] > 0f);
+        assertTrue(levels[8] > 0f);
+        assertEquals(0f, levels[9], 0f);
+    }
+
+    @Test public void multiSampleAwaitDoesNotBlockAndVibrationIsExposed() {
+        PcmSample[] samples = new PcmSample[9];
+        for (int i = 0; i < samples.length; i++) samples[i] = new PcmSample(new float[960], "sample-" + i);
+        DrumLoopRenderer.RenderedLoop loop = DrumLoopRenderer.render(Arrays.asList(
+                new DrumLoopRenderer.Card(902L, true, Arrays.asList(1, 8), false, true,
+                        "BPM", "120", "1", "1"),
+                waitMs("20", "1", "1")
+        ), samples);
+        assertEquals(960, loop.frameCount);
+        assertEquals(1, loop.vibrationFrames().size());
+        assertEquals(Integer.valueOf(0), loop.vibrationFrames().get(0));
+    }
+
 }

@@ -3,6 +3,7 @@ package com.iqonli.ezbpm;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.concurrent.CancellationException;
 import java.util.function.BooleanSupplier;
@@ -21,22 +22,31 @@ public final class DrumLoopRenderer {
 
     public static final class Card {
         public final long id;
-        public final boolean play;
+        public final boolean play, block, vibration;
+        public final List<Integer> samples;
         public final int sampleIndex;
-        public final boolean block;
         public final String unit, value, numerator, denominator;
 
         public Card(boolean play, int sampleIndex, boolean block, String unit, String value,
                     String numerator, String denominator) {
-            this(-1L, play, sampleIndex, block, unit, value, numerator, denominator);
+            this(-1L, play, Collections.singletonList(sampleIndex), block, false, unit, value, numerator, denominator);
         }
 
         public Card(long id, boolean play, int sampleIndex, boolean block, String unit, String value,
                     String numerator, String denominator) {
+            this(id, play, Collections.singletonList(sampleIndex), block, false, unit, value, numerator, denominator);
+        }
+
+        public Card(long id, boolean play, List<Integer> samples, boolean block, boolean vibration,
+                    String unit, String value, String numerator, String denominator) {
             this.id = id;
             this.play = play;
-            this.sampleIndex = sampleIndex;
             this.block = block;
+            this.vibration = vibration;
+            ArrayList<Integer> ordered = new ArrayList<>(samples == null ? Collections.emptyList() : samples);
+            Collections.sort(ordered);
+            this.samples = Collections.unmodifiableList(ordered);
+            this.sampleIndex = ordered.isEmpty() ? -1 : ordered.get(0);
             this.unit = unit == null ? "BPM" : unit;
             this.value = value == null ? "" : value;
             this.numerator = numerator == null ? "" : numerator;
@@ -65,38 +75,42 @@ public final class DrumLoopRenderer {
     }
 
     public static final class RenderedLoop {
-        /** Compatibility mono view; playback uses the preserved left/right buffers. */
-        public final float[] mono;
-        public final float[] left;
-        public final float[] right;
-        public final int frameCount, sampleRate;
+        public final float[] mono, left, right;
+        public final int frameCount, sampleRate, sampleCount;
         public final double durationMs;
         private final List<Event> events;
         private final List<Timing> timings;
+        private final List<Integer> vibrationFrames;
         private final float masterGain;
-        private final float[][] scratch = new float[8][METER_WINDOW_FRAMES];
+        private final float[][] scratch;
 
         private RenderedLoop(float[] left, float[] right, List<Event> events,
-                             List<Timing> timings, float masterGain) {
+                             List<Timing> timings, List<Long> vibrationStarts,
+                             int sampleCount, float masterGain) {
             this.left = left;
             this.right = right;
             this.mono = new float[left.length];
             for (int i = 0; i < left.length; i++) mono[i] = (left[i] + right[i]) * .5f;
             this.frameCount = left.length;
             this.sampleRate = SAMPLE_RATE;
+            this.sampleCount = sampleCount;
             this.durationMs = left.length * 1000.0 / SAMPLE_RATE;
             this.events = Collections.unmodifiableList(new ArrayList<>(events));
             this.timings = Collections.unmodifiableList(new ArrayList<>(timings));
+            ArrayList<Integer> starts = new ArrayList<>();
+            for (Long start : vibrationStarts) starts.add((int) Math.floorMod(start, left.length));
+            this.vibrationFrames = Collections.unmodifiableList(starts);
             this.masterGain = masterGain;
+            this.scratch = new float[sampleCount][METER_WINDOW_FRAMES];
         }
 
         public synchronized void sampleRmsAt(int frame, float[] output) {
-            if (output == null || output.length < 8) {
-                throw new IllegalArgumentException("响度输出数组必须有 8 个槽位");
+            if (output == null || output.length < sampleCount) {
+                throw new IllegalArgumentException("RMS output must have one value per Sample");
             }
             Arrays.fill(output, 0f);
             int start = Math.floorMod(frame, frameCount);
-            for (int s = 0; s < 8; s++) Arrays.fill(scratch[s], 0f);
+            for (int s = 0; s < sampleCount; s++) Arrays.fill(scratch[s], 0f);
             for (Event event : events) {
                 int eventStart = (int) (event.start % frameCount);
                 float[] source = event.sample.mono;
@@ -109,7 +123,7 @@ public final class DrumLoopRenderer {
                     }
                 }
             }
-            for (int s = 0; s < 8; s++) {
+            for (int s = 0; s < sampleCount; s++) {
                 double sum = 0;
                 for (int i = 0; i < METER_WINDOW_FRAMES; i++) {
                     float value = scratch[s][i];
@@ -131,6 +145,8 @@ public final class DrumLoopRenderer {
             }
             return 0f;
         }
+
+        public List<Integer> vibrationFrames() { return vibrationFrames; }
     }
 
     public static RenderedLoop render(List<Card> cards, PcmSample[] bank) {
@@ -139,16 +155,17 @@ public final class DrumLoopRenderer {
 
     public static RenderedLoop render(List<Card> cards, PcmSample[] bank, BooleanSupplier cancelled) {
         check(cancelled);
-        if (bank == null || bank.length != 8) throw new IllegalArgumentException("音色库必须包含 8 个槽位");
-        if (cards == null) throw new IllegalArgumentException("卡片序列无效");
+        if (bank == null || bank.length == 0) throw new IllegalArgumentException("Sample bank is empty");
+        if (cards == null) throw new IllegalArgumentException("Card sequence is invalid");
         if (cards.isEmpty()) {
             float[] silence = new float[MIN_LOOP_FRAMES];
-            return new RenderedLoop(silence, silence.clone(),
-                    Collections.emptyList(), Collections.emptyList(), 1f);
+            return new RenderedLoop(silence, silence.clone(), Collections.emptyList(),
+                    Collections.emptyList(), Collections.emptyList(), bank.length, 1f);
         }
 
         ArrayList<Event> events = new ArrayList<>();
         ArrayList<Timing> timings = new ArrayList<>();
+        ArrayList<Long> vibrationStarts = new ArrayList<>();
         ArrayList<Long> pendingAwaits = new ArrayList<>();
         double timeline = 0;
         long cursor = 0, firstGroupStart = -1, firstGroupDuration = 0;
@@ -156,32 +173,37 @@ public final class DrumLoopRenderer {
         for (int i = 0; i < cards.size(); i++) {
             check(cancelled);
             Card card = cards.get(i);
-            if (card == null) throw new IllegalArgumentException("第 " + (i + 1) + " 张卡片无效");
+            if (card == null) throw new IllegalArgumentException("Card " + (i + 1) + " is invalid");
             long start = cursor;
             if (card.play) {
-                if (card.sampleIndex < 0 || card.sampleIndex >= bank.length) {
-                    throw new IllegalArgumentException("第 " + (i + 1) + " 张 PLAY 音色编号无效");
+                if (card.samples.isEmpty()) throw new IllegalArgumentException("PLAY " + (i + 1) + " has no Samples");
+                HashSet<Integer> unique = new HashSet<>();
+                long longest = 0;
+                for (Integer slotValue : card.samples) {
+                    if (slotValue == null || slotValue < 0 || slotValue >= bank.length || !unique.add(slotValue)) {
+                        throw new IllegalArgumentException("PLAY " + (i + 1) + " has an invalid Sample index");
+                    }
+                    PcmSample sample = bank[slotValue];
+                    if (sample == null || sample.frameCount() == 0) {
+                        throw new IllegalArgumentException("Sample " + (slotValue + 1) + " is not ready");
+                    }
+                    events.add(new Event(cursor, slotValue, sample));
+                    longest = Math.max(longest, sample.frameCount());
                 }
-                PcmSample sample = bank[card.sampleIndex];
-                if (sample == null || sample.frameCount() == 0) {
-                    throw new IllegalArgumentException("音色 " + (card.sampleIndex + 1) + " 尚未准备好");
-                }
-                events.add(new Event(cursor, card.sampleIndex, sample));
+                if (card.vibration) vibrationStarts.add(cursor);
                 if (!card.block) {
                     pendingAwaits.add(card.id);
                     continue;
                 }
-                timeline += sample.frameCount();
+                timeline += longest;
             } else {
                 timeline += waitDurationMs(card) * SAMPLE_RATE / 1000.0;
             }
             if (!Double.isFinite(timeline) || timeline > MAX_LOOP_FRAMES + .000001) {
-                throw new IllegalArgumentException("循环超过 120 秒");
+                throw new IllegalArgumentException("Loop exceeds 120 seconds");
             }
             cursor = Math.round(timeline);
-            if (cursor > MAX_LOOP_FRAMES) {
-                throw new IllegalArgumentException("循环超过 120 秒，请缩短 WAIT 或 BLOCK 音频");
-            }
+            if (cursor > MAX_LOOP_FRAMES) throw new IllegalArgumentException("Loop exceeds 120 seconds");
             long duration = Math.max(0, cursor - start);
             if (duration > 0) {
                 for (Long id : pendingAwaits) timings.add(new Timing(id, start, duration));
@@ -196,8 +218,8 @@ public final class DrumLoopRenderer {
             }
         }
 
-        if (cursor <= 0) throw new IllegalArgumentException("循环时长为 0，至少需要一个有效 WAIT 或 BLOCK");
-        if (cursor < MIN_LOOP_FRAMES) throw new IllegalArgumentException("循环时长不能短于 20 ms");
+        if (cursor <= 0) throw new IllegalArgumentException("Loop duration is zero; add a valid WAIT or BLOCK");
+        if (cursor < MIN_LOOP_FRAMES) throw new IllegalArgumentException("Loop duration must be at least 20 ms");
         for (Long id : pendingAwaits) timings.add(new Timing(id, firstGroupStart, firstGroupDuration));
 
         int frames = (int) cursor;
@@ -216,7 +238,7 @@ public final class DrumLoopRenderer {
         float peak = 0;
         for (int i = 0; i < frames; i++) {
             if (!Float.isFinite(mixLeft[i]) || !Float.isFinite(mixRight[i])) {
-                throw new IllegalArgumentException("混音产生了非有限数值");
+                throw new IllegalArgumentException("Mixing produced a non-finite value");
             }
             peak = Math.max(peak, Math.max(Math.abs(mixLeft[i]), Math.abs(mixRight[i])));
         }
@@ -227,29 +249,29 @@ public final class DrumLoopRenderer {
                 mixRight[i] *= gain;
             }
         }
-        return new RenderedLoop(mixLeft, mixRight, events, timings, gain);
+        return new RenderedLoop(mixLeft, mixRight, events, timings, vibrationStarts, bank.length, gain);
     }
 
     public static double waitDurationMs(Card card) {
-        double value = parse(card.value, "WAIT 数值");
-        double numerator = parse(card.numerator, "WAIT 分子");
-        double denominator = parse(card.denominator, "WAIT 分母");
-        if (value <= 0) throw new IllegalArgumentException("WAIT 数值必须大于 0");
-        if (numerator < 0) throw new IllegalArgumentException("WAIT 分子不能小于 0");
-        if (denominator <= 0) throw new IllegalArgumentException("WAIT 分母必须大于 0");
+        double value = parse(card.value, "WAIT value");
+        double numerator = parse(card.numerator, "WAIT numerator");
+        double denominator = parse(card.denominator, "WAIT denominator");
+        if (value <= 0) throw new IllegalArgumentException("WAIT value must be positive");
+        if (numerator < 0) throw new IllegalArgumentException("WAIT numerator cannot be negative");
+        if (denominator <= 0) throw new IllegalArgumentException("WAIT denominator must be positive");
         double base;
         if ("BPM".equalsIgnoreCase(card.unit)) base = 60000.0 / value;
         else if ("ms".equalsIgnoreCase(card.unit)) base = value;
-        else throw new IllegalArgumentException("WAIT 单位只能是 BPM 或 ms");
+        else throw new IllegalArgumentException("WAIT unit must be BPM or ms");
         double duration = base * numerator / denominator;
-        if (!Double.isFinite(duration) || duration < 0) throw new IllegalArgumentException("WAIT 时长无效");
-        if (duration > MAX_LOOP_SECONDS * 1000.0) throw new IllegalArgumentException("单个 WAIT 超过 120 秒");
+        if (!Double.isFinite(duration) || duration < 0) throw new IllegalArgumentException("WAIT duration is invalid");
+        if (duration > MAX_LOOP_SECONDS * 1000.0) throw new IllegalArgumentException("Single WAIT exceeds 120 seconds");
         return duration;
     }
 
     private static void check(BooleanSupplier cancelled) {
         if (Thread.currentThread().isInterrupted() || cancelled.getAsBoolean()) {
-            throw new CancellationException("渲染已被更新的工程取代");
+            throw new CancellationException("Render superseded by a newer project");
         }
     }
 
@@ -259,7 +281,7 @@ public final class DrumLoopRenderer {
             if (!Double.isFinite(value)) throw new NumberFormatException();
             return value;
         } catch (Exception ignored) {
-            throw new IllegalArgumentException(label + "无效");
+            throw new IllegalArgumentException(label + " is invalid");
         }
     }
 }

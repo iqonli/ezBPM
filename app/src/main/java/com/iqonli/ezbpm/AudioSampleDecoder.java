@@ -1,28 +1,43 @@
 package com.iqonli.ezbpm;
 
 import android.content.Context;
+import android.media.AudioFormat;
 import android.media.MediaCodec;
 import android.media.MediaExtractor;
 import android.media.MediaFormat;
-import android.media.AudioFormat;
 import android.net.Uri;
 import android.os.SystemClock;
 
+import java.io.File;
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.nio.ByteBuffer;
 
-/** Native Android MediaExtractor/MediaCodec decoder. Output is mono 48 kHz float PCM. */
+/** Native decoder. Original files remain untouched; decoded PCM retains stereo channels. */
 public final class AudioSampleDecoder {
     public static final int MAX_SECONDS = 15;
     private static final long TIMEOUT_US = 10000L;
     private static final long MAX_DECODE_MILLIS = 60000L;
 
+    private interface DataSource {
+        void set(MediaExtractor extractor) throws IOException;
+    }
+
     private AudioSampleDecoder() {}
 
     public static PcmSample decode(Context context, Uri uri, String displayName) throws IOException {
         if (context == null || uri == null) throw new IllegalArgumentException("音频 URI 无效");
-        Context appContext = context.getApplicationContext();
+        Context app = context.getApplicationContext();
+        return decodeSource(extractor -> extractor.setDataSource(app, uri, null), displayName);
+    }
 
+    public static PcmSample decodeFile(Context context, File file, String displayName) throws IOException {
+        if (context == null || file == null || !file.isFile()) throw new IOException("音色文件不存在");
+        String path = file.getAbsolutePath();
+        return decodeSource(extractor -> extractor.setDataSource(path), displayName);
+    }
+
+    private static PcmSample decodeSource(DataSource source, String displayName) throws IOException {
         MediaExtractor extractor = new MediaExtractor();
         MediaCodec decoder = null;
         boolean started = false;
@@ -36,8 +51,7 @@ public final class AudioSampleDecoder {
         long decodeStartedAt = SystemClock.elapsedRealtime();
 
         try {
-            extractor.setDataSource(appContext, uri, null);
-
+            source.set(extractor);
             int audioTrack = -1;
             MediaFormat inputFormat = null;
             for (int i = 0; i < extractor.getTrackCount(); i++) {
@@ -50,7 +64,6 @@ public final class AudioSampleDecoder {
                 }
             }
             if (audioTrack < 0 || inputFormat == null) throw new IOException("文件中没有可解码的音轨");
-
             String mime = inputFormat.getString(MediaFormat.KEY_MIME);
             extractor.selectTrack(audioTrack);
             decoder = MediaCodec.createDecoderByType(mime);
@@ -60,7 +73,7 @@ public final class AudioSampleDecoder {
 
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
             while (!outputDone) {
-                if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException("音频解码已取消");
+                if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException("音频解码已取消");
                 if (SystemClock.elapsedRealtime() - decodeStartedAt > MAX_DECODE_MILLIS) {
                     throw new IOException("音频解码超时");
                 }
@@ -82,7 +95,6 @@ public final class AudioSampleDecoder {
                         }
                     }
                 }
-
                 int outputIndex = decoder.dequeueOutputBuffer(info, TIMEOUT_US);
                 if (outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                     MediaFormat outputFormat = decoder.getOutputFormat();
@@ -101,8 +113,11 @@ public final class AudioSampleDecoder {
                         }
                         ByteBuffer output = decoder.getOutputBuffer(outputIndex);
                         if (output == null) throw new IOException("解码器输出缓冲区不可用");
-                        if (converter == null) converter = new PcmConverter(sourceRate, channels, pcmEncoding, PcmSample.MAX_FRAMES);
-                        else if (!converter.matches(sourceRate, channels, pcmEncoding)) throw new IOException("音频在解码过程中改变了 PCM 格式");
+                        if (converter == null) {
+                            converter = new PcmConverter(sourceRate, channels, pcmEncoding, PcmSample.MAX_FRAMES);
+                        } else if (!converter.matches(sourceRate, channels, pcmEncoding)) {
+                            throw new IOException("音频在解码过程中改变了 PCM 格式");
+                        }
                         converter.append(output, info.offset, info.size);
                         if (converter.full()) {
                             truncated = true;
@@ -113,24 +128,19 @@ public final class AudioSampleDecoder {
                     decoder.releaseOutputBuffer(outputIndex, false);
                 }
             }
-
             if (converter == null) throw new IOException("音频解码后没有可用 PCM 数据");
-            float[] resampled = converter.finish();
-            BuiltInSamples.normalize(resampled, 0.90f);
-            return new PcmSample(resampled, displayName, truncated);
-        } catch (IOException e) {
-            throw e;
-        } catch (Exception e) {
-            throw new IOException("无法解码该音频：" + e.getMessage(), e);
+            float[][] stereo = converter.finishStereo();
+            return new PcmSample(stereo[0], stereo[1], displayName, truncated);
+        } catch (IOException error) {
+            throw error;
+        } catch (Exception error) {
+            throw new IOException("无法解码该音频：" + error.getMessage(), error);
         } finally {
             if (decoder != null) {
-                if (started) {
-                    try { decoder.stop(); } catch (RuntimeException ignored) {}
-                }
+                if (started) try { decoder.stop(); } catch (RuntimeException ignored) {}
                 try { decoder.release(); } catch (RuntimeException ignored) {}
             }
             try { extractor.release(); } catch (RuntimeException ignored) {}
         }
     }
-
 }

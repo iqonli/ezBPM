@@ -20,6 +20,18 @@ public class DrumLoopRendererTest {
         return new DrumLoopRenderer.Card(false, 0, false, "ms", value, n, d);
     }
 
+    @Test public void stereoKickChannelsSurviveLoopMixing() {
+        PcmSample[] samples = bank(new float[]{0f, 0f, 0f, 0f});
+        samples[0] = new PcmSample(
+                new float[]{.2f, .3f, .4f, .5f},
+                new float[]{-.4f, -.3f, -.2f, -.1f}, "Stereo kick");
+        DrumLoopRenderer.RenderedLoop loop = DrumLoopRenderer.render(
+                Arrays.asList(play(0, true), waitMs("20", "1", "1")), samples);
+        assertEquals(.17f, loop.left[0], .0001f);
+        assertEquals(-.34f, loop.right[0], .0001f);
+        assertNotEquals(loop.left[0], loop.right[0], .0001f);
+    }
+
     @Test public void waitDurationUsesBpmAndFraction() {
         DrumLoopRenderer.Card bpm = new DrumLoopRenderer.Card(false,0,false,"BPM","110.12","1","3");
         DrumLoopRenderer.Card ms = waitMs("250","0.66","1");

@@ -186,15 +186,32 @@ public final class BackendInstrumentation extends Instrumentation {
                 check(fill.getLevel()>0,"card handle progress did not follow AudioTrack");
                 transport.performClick();
                 String[] names=(String[])field(restored,"samples");names[0]="Custom";
+                ((boolean[])field(restored,"sampleBuiltIn"))[0]=false;
+                ((File[])field(restored,"sampleSourceFiles"))[0]=null;
                 PcmSample[] samples=(PcmSample[])field(restored,"pcmSamples");
                 PcmSample custom=new PcmSample(new float[]{.2f,.3f,.4f},"Custom");samples[0]=custom;
                 try{PcmSampleStore.save(restored.getFilesDir(),0,custom);}catch(Exception error){throw new IllegalStateException(error);}
                 check(bankButtons[0].performLongClick(),"top sample long-press reset listener missing");
             });
-            await(()->{try{return PcmSampleStore.load(restored.getFilesDir(),0,"unused")==null;}catch(IOException error){return false;}});
+            await(()->{
+                try {
+                    AtomicBoolean ready = new AtomicBoolean();
+                    runOnMainSync(() -> ready.set((Integer)field(restored,"sampleJobs")==0
+                            && ((File[])field(restored,"sampleSourceFiles"))[0] != null));
+                    return PcmSampleStore.load(restored.getFilesDir(),0,"unused")==null && ready.get();
+                } catch(IOException error) { return false; }
+            });
             runOnMainSync(()->{
                 check("Kick".equals(((String[])field(restored,"samples"))[0]),"long press did not restore built-in name");
                 check("Kick".equals(((PcmSample[])field(restored,"pcmSamples"))[0].name),"long press did not restore built-in PCM");
+                check(((File[])field(restored,"sampleSourceFiles"))[0].getName().endsWith(".ogg"),
+                        "Kick was not retained as its original Ogg source");
+                PcmSample kick = ((PcmSample[])field(restored,"pcmSamples"))[0];
+                boolean stereoDiffers = false;
+                for (int i = 0; i < kick.frameCount(); i++) {
+                    if (Math.abs(kick.left[i] - kick.right[i]) > 0.00001f) { stereoDiffers = true; break; }
+                }
+                check(stereoDiffers, "original stereo Kick was downmixed");
                 check(((String[])field(restored,"sampleUris"))[0]==null,"long press retained imported URI");
             });
         }finally{runOnMainSync(restored::finish);waitForIdleSync();}
@@ -243,7 +260,18 @@ public final class BackendInstrumentation extends Instrumentation {
                     public void close(){device.close();closed.incrementAndGet();}
                 };
             },error::set);
-            PcmSample[] bank=BuiltInSamples.createBank();
+            File kickSource = BuiltInSamples.materialize(getTargetContext(), 0);
+            File clapSource = BuiltInSamples.materialize(getTargetContext(), 1);
+            check(kickSource.getName().endsWith(".ogg"), "Kick source must remain Ogg");
+            check(clapSource.getName().endsWith(".wav"), "Clap source must remain WAV");
+            PcmSample[] bank=BuiltInSamples.loadBank(getTargetContext());
+            check(bank.length == 8 && bank[0].frameCount() > 0 && bank[7].frameCount() > 0,
+                    "original sample bank did not decode");
+            boolean kickStereo = false;
+            for (int i = 0; i < bank[0].frameCount(); i++) {
+                if (Math.abs(bank[0].left[i] - bank[0].right[i]) > 0.00001f) { kickStereo = true; break; }
+            }
+            check(kickStereo, "original Kick channels were not preserved");
             DrumLoopRenderer.RenderedLoop loop=DrumLoopRenderer.render(Arrays.asList(
                 new DrumLoopRenderer.Card(true,0,false,null,null,null,null),
                 new DrumLoopRenderer.Card(false,0,false,"ms","50","1","1")),bank);
@@ -256,7 +284,7 @@ public final class BackendInstrumentation extends Instrumentation {
             check(error.get()==null,"AudioTrack failure: "+error.get());
             verifyDefaultsMemoryAuditionAndReset();
             restoredSamplesCannotRestartPausedPlayback();
-            result.putString("stream","BACKEND_NATIVE_OK: WAV decoding, PCM cache, AudioTrack loop and one-shot preview, TAP, 16-point Normal/Swing, default loop, independent persistent card memories, long-press sample reset, PCM meter, card progress and sample-restore/pause race\n");
+            result.putString("stream","BACKEND_NATIVE_OK: original WAV/Ogg sample extraction, stereo decode/mix/preview, PCM cache, AudioTrack loop and one-shot preview, TAP, 16-point Normal/Swing, default loop, independent persistent card memories, long-press sample reset, PCM meter, card progress and sample-restore/pause race\n");
             finish(Activity.RESULT_OK,result);
         }catch(Throwable failure){
             StringWriter trace=new StringWriter();failure.printStackTrace(new PrintWriter(trace));result.putString("stream",trace.toString());finish(Activity.RESULT_CANCELED,result);

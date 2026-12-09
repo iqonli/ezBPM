@@ -52,6 +52,7 @@ import android.widget.Toast;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.File;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -78,7 +79,9 @@ public class MainActivity extends Activity {
     private static final int HAPTIC_BUTTON = 0, HAPTIC_TOGGLE = 1, HAPTIC_ACTION = 2;
     private static final int HAPTIC_CONFIRM = 3, HAPTIC_DELETE = 4, HAPTIC_TAP = 5, HAPTIC_LONG_PRESS = 6;
     private final ArrayList<CardItem> cards = new ArrayList<>();
-    private final String[] samples = {"Kick", "Snare", "Closed hat", "Open hat", "Clap", "Rim", "Tom", "Shaker"};
+    private final String[] samples = {"Kick", "Clap", "Snare", "Chat", "Open hat", "Hi-hat", "Ride", "Crash"};
+    private final boolean[] sampleBuiltIn = {true, true, true, true, true, true, true, true};
+    private final File[] sampleSourceFiles = new File[8];
     private long nextId = 1;
     private boolean drumPage, swing, locked, playing;
     private int importing = -1, taps;
@@ -162,7 +165,7 @@ public class MainActivity extends Activity {
         });
         sampleExecutor = Executors.newSingleThreadExecutor(r -> new Thread(r,"ezBPM-SampleIO"));
         meterExecutor = Executors.newSingleThreadExecutor(r -> new Thread(r,"ezBPM-Meter"));
-        pcmSamples = BuiltInSamples.createBank();
+        pcmSamples = new PcmSample[8];
         previewPlayer = new SamplePreviewPlayer(message -> mainHandler.post(() -> {
             if (!isFinishing() && !isDestroyed()) {
                 Toast.makeText(this, "试听失败：" + message, Toast.LENGTH_LONG).show();
@@ -203,6 +206,8 @@ public class MainActivity extends Activity {
             if (savedSamples != null) System.arraycopy(savedSamples, 0, samples, 0, Math.min(8, savedSamples.length));
             String[] savedUris = state.getStringArray("sampleUris");
             if (savedUris != null) System.arraycopy(savedUris, 0, sampleUris, 0, Math.min(8, savedUris.length));
+            boolean[] savedBuiltIn = state.getBooleanArray("sampleBuiltIn");
+            if (savedBuiltIn != null) System.arraycopy(savedBuiltIn, 0, sampleBuiltIn, 0, Math.min(8, savedBuiltIn.length));
             ArrayList<Bundle> saved = state.getParcelableArrayList("cards");
             if (saved != null) for (Bundle b : saved) cards.add(CardItem.restore(b));
             Bundle savedPlayMemory = state.getBundle("playMemory");
@@ -224,6 +229,7 @@ public class MainActivity extends Activity {
         out.putBoolean("playing", playing); out.putInt("taps", taps); out.putLong("nextId", nextId);
         out.putInt("importing", importing); out.putStringArray("samples", samples);
         out.putStringArray("sampleUris", sampleUris);
+        out.putBooleanArray("sampleBuiltIn", sampleBuiltIn);
         if (stableBpm != null) out.putDouble("bpm", stableBpm);
         ArrayList<Bundle> saved = new ArrayList<>(); for (CardItem c : cards) saved.add(c.save());
         out.putParcelableArrayList("cards", saved);
@@ -816,7 +822,7 @@ public class MainActivity extends Activity {
                         choice.setBackgroundTintList(ColorStateList.valueOf(selected?ACCENT:0xFFEEEEEE));
                     }
                     rememberCard(item);
-                    if (previewPlayer != null) previewPlayer.play(pcmSamples[n]);
+                    playSamplePreview(n);
                     onProjectEdited();
                 });
             }
@@ -837,6 +843,18 @@ public class MainActivity extends Activity {
         modePosition.topMargin=dp(48);layout.addView(mode,modePosition);
         card.addView(layout,lp(-1,96));
     }
+    private void playSamplePreview(int slot) {
+        if (previewPlayer == null || slot < 0 || slot >= 8) return;
+        File original = sampleBuiltIn[slot] ? sampleSourceFiles[slot] : null;
+        if (original != null && original.isFile()) {
+            previewPlayer.play(original);
+        } else if (pcmSamples[slot] != null) {
+            previewPlayer.play(pcmSamples[slot]);
+        } else {
+            Toast.makeText(this, "音色仍在载入", Toast.LENGTH_SHORT).show();
+        }
+    }
+
     private void updateSampleSelection(CardItem item, ArrayList<Button> choices, ArrayList<View> marks) {
         for (int i = 0; i < choices.size(); i++) {
             boolean selected = item.sample == i;
@@ -935,19 +953,64 @@ public class MainActivity extends Activity {
         card.value=json.optString("value","120");card.numerator=json.optString("numerator","1");card.denominator=json.optString("denominator","1");
         return card;
     }
-    private void resetSample(int slot){
-        if(!editable()||slot<0||slot>=8)return;
-        String oldUri=sampleUris[slot];
-        synchronized(PcmSampleStore.class){
-            sampleLoadGeneration.incrementAndGet(slot);
-            PcmSampleStore.delete(getFilesDir(),slot);
+    private void resetSample(int slot) {
+        if (!editable() || slot < 0 || slot >= 8) return;
+        String oldUri = sampleUris[slot];
+        final int token;
+        synchronized (PcmSampleStore.class) {
+            token = sampleLoadGeneration.incrementAndGet(slot);
+            PcmSampleStore.delete(getFilesDir(), slot);
         }
-        if(oldUri!=null)try{getContentResolver().releasePersistableUriPermission(Uri.parse(oldUri),Intent.FLAG_GRANT_READ_URI_PERMISSION);}
-        catch(SecurityException|IllegalArgumentException ignored){}
-        sampleUris[slot]=null;samples[slot]=BuiltInSamples.NAMES[slot];pcmSamples[slot]=BuiltInSamples.create(slot);
-        if(previewPlayer!=null)previewPlayer.stop();
-        updateSampleDescriptions();onProjectEdited();saveProjectNow();
-        Toast.makeText(this,"音色 "+(slot+1)+" 已恢复内置音色",Toast.LENGTH_SHORT).show();
+        if (oldUri != null) {
+            try {
+                getContentResolver().releasePersistableUriPermission(
+                        Uri.parse(oldUri), Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            } catch (SecurityException | IllegalArgumentException ignored) {}
+        }
+        if (previewPlayer != null) previewPlayer.stop();
+        sampleUris[slot] = null;
+        sampleBuiltIn[slot] = true;
+        samples[slot] = BuiltInSamples.NAMES[slot];
+        pcmSamples[slot] = null;
+        sampleSourceFiles[slot] = null;
+        final int index = slot;
+        sampleJobs++;
+        sampleExecutor.execute(() -> {
+            PcmSample decoded = null;
+            File source = null;
+            String failure = null;
+            try {
+                source = BuiltInSamples.materialize(this, index);
+                decoded = AudioSampleDecoder.decodeFile(this, source, BuiltInSamples.NAMES[index]);
+            } catch (Exception error) {
+                failure = error.getMessage() == null ? "无法解码原始采样" : error.getMessage();
+            }
+            final PcmSample loaded = decoded;
+            final File original = source;
+            final String errorMessage = failure;
+            mainHandler.post(() -> {
+                sampleJobs--;
+                if (token != sampleLoadGeneration.get(index) || isFinishing() || isDestroyed()) {
+                    samplesSettled();
+                    return;
+                }
+                if (loaded == null) {
+                    pcmSamples[index] = BuiltInSamples.create(index);
+                    Toast.makeText(this, "恢复原始音色失败：" + errorMessage, Toast.LENGTH_LONG).show();
+                } else {
+                    pcmSamples[index] = loaded;
+                    sampleSourceFiles[index] = original;
+                    updateSampleDescriptions();
+                    Toast.makeText(this, "音色 " + (index + 1) + " 已恢复原始采样", Toast.LENGTH_SHORT).show();
+                }
+                saveProjectNow();
+                scheduleHotRender();
+                samplesSettled();
+            });
+        });
+        updateSampleDescriptions();
+        saveProjectNow();
+        scheduleHotRender();
     }
     private void syncVisualUpdates(){
         meterGeneration.incrementAndGet();
@@ -1075,6 +1138,8 @@ public class MainActivity extends Activity {
                 pcmSamples[slot] = loaded;
                 samples[slot] = name;
                 sampleUris[slot] = null;
+                sampleBuiltIn[slot] = false;
+                sampleSourceFiles[slot] = null;
                 updateSampleDescriptions();
                 saveProjectNow();
                 scheduleHotRender();
@@ -1104,45 +1169,82 @@ public class MainActivity extends Activity {
         for (int slot = 0; slot < sampleUris.length; slot++) {
             final int index = slot;
             final String savedUri = sampleUris[index];
+            final String savedName = samples[index];
+            final boolean requestedBuiltIn = sampleBuiltIn[index];
             final int token = sampleLoadGeneration.incrementAndGet(index);
             sampleJobs++;
             sampleExecutor.execute(() -> {
                 PcmSample decoded = null;
+                File source = null;
+                boolean useBuiltIn = requestedBuiltIn;
                 String failure = null;
                 try {
-                    try {
-                        decoded = PcmSampleStore.load(getFilesDir(), index, samples[index]);
-                    } catch (Exception corruptCache) {
+                    if (requestedBuiltIn) {
                         PcmSampleStore.delete(getFilesDir(), index);
-                    }
-                    if (decoded == null && savedUri != null && !savedUri.isEmpty()) {
-                        decoded = AudioSampleDecoder.decode(this, Uri.parse(savedUri), samples[index]);
-                        synchronized(PcmSampleStore.class) {
-                            if (token == sampleLoadGeneration.get(index)) PcmSampleStore.save(getFilesDir(), index, decoded);
+                        source = BuiltInSamples.materialize(this, index);
+                        decoded = AudioSampleDecoder.decodeFile(this, source, BuiltInSamples.NAMES[index]);
+                    } else {
+                        try {
+                            decoded = PcmSampleStore.load(getFilesDir(), index, savedName);
+                        } catch (Exception corruptCache) {
+                            PcmSampleStore.delete(getFilesDir(), index);
+                        }
+                        if (decoded == null && savedUri != null && !savedUri.isEmpty()) {
+                            decoded = AudioSampleDecoder.decode(this, Uri.parse(savedUri), savedName);
+                            synchronized (PcmSampleStore.class) {
+                                if (token == sampleLoadGeneration.get(index)) {
+                                    PcmSampleStore.save(getFilesDir(), index, decoded);
+                                }
+                            }
+                        }
+                        if (decoded == null) {
+                            source = BuiltInSamples.materialize(this, index);
+                            decoded = AudioSampleDecoder.decodeFile(this, source, BuiltInSamples.NAMES[index]);
+                            useBuiltIn = true;
                         }
                     }
                 } catch (Exception error) {
-                    failure = error.getMessage() == null ? "无法读取已保存音色" : error.getMessage();
+                    failure = error.getMessage() == null ? "无法载入音色" : error.getMessage();
+                    if (requestedBuiltIn || savedUri == null || savedUri.isEmpty()) {
+                        decoded = BuiltInSamples.create(index);
+                        useBuiltIn = true;
+                    }
                 }
                 final PcmSample loaded = decoded;
-                final boolean loadFailed = failure != null;
+                final File original = source;
+                final boolean restoredBuiltIn = useBuiltIn;
+                final String errorMessage = failure;
                 mainHandler.post(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     sampleJobs--;
-                    if (token != sampleLoadGeneration.get(index)) { samplesSettled(); return; }
+                    if (token != sampleLoadGeneration.get(index)) {
+                        samplesSettled();
+                        return;
+                    }
                     if (loaded != null) {
                         pcmSamples[index] = loaded;
-                        samples[index] = loaded.name;
-                        if (loaded.truncated) {
-                            Toast.makeText(this, "音色 " + (index + 1) + " 已截取前 15 秒", Toast.LENGTH_SHORT).show();
+                        if (restoredBuiltIn) {
+                            sampleBuiltIn[index] = true;
+                            samples[index] = BuiltInSamples.NAMES[index];
+                            sampleUris[index] = null;
+                            sampleSourceFiles[index] = original;
+                            if (!requestedBuiltIn) saveProjectNow();
+                        } else {
+                            sampleBuiltIn[index] = false;
+                            samples[index] = loaded.name;
+                            sampleSourceFiles[index] = null;
                         }
-                    } else if (loadFailed || (savedUri != null && !savedUri.isEmpty())) {
-                        sampleUris[index] = null;
-                        samples[index] = BuiltInSamples.NAMES[index];
-                        pcmSamples[index] = BuiltInSamples.create(index);
-                        PcmSampleStore.delete(getFilesDir(), index);
-                        saveProjectNow();
-                        Toast.makeText(this, "音色 " + (index + 1) + " 恢复失败，已使用内置音色", Toast.LENGTH_LONG).show();
+                        if (loaded.truncated) {
+                            Toast.makeText(this, "音色 " + (index + 1) + " 已截取前 15 秒",
+                                    Toast.LENGTH_SHORT).show();
+                        }
+                        if (errorMessage != null && restoredBuiltIn && original == null) {
+                            Toast.makeText(this, "原始采样载入失败，暂用合成音色：" + errorMessage,
+                                    Toast.LENGTH_LONG).show();
+                        }
+                    } else {
+                        Toast.makeText(this, "音色 " + (index + 1) + " 载入失败：" + errorMessage,
+                                Toast.LENGTH_LONG).show();
                     }
                     updateSampleDescriptions();
                     scheduleHotRender();
@@ -1185,8 +1287,14 @@ public class MainActivity extends Activity {
                 for (int i = 0; i < Math.min(8, savedSamples.length()); i++) {
                     JSONObject item = savedSamples.optJSONObject(i);
                     if (item == null) continue;
-                    samples[i] = item.optString("name", BuiltInSamples.NAMES[i]);
+                    String savedName = item.optString("name", BuiltInSamples.NAMES[i]);
                     String uri = item.optString("uri", "");
+                    boolean builtIn = item.has("builtIn")
+                            ? item.optBoolean("builtIn", false)
+                            : uri.isEmpty() && BuiltInSamples.isDefaultNameForSlot(i, savedName);
+                    if (!uri.isEmpty()) builtIn = false;
+                    sampleBuiltIn[i] = builtIn;
+                    samples[i] = builtIn ? BuiltInSamples.NAMES[i] : savedName;
                     sampleUris[i] = uri.isEmpty() ? null : uri;
                 }
             }
@@ -1241,6 +1349,7 @@ public class MainActivity extends Activity {
                 JSONObject item = new JSONObject();
                 item.put("name", samples[i]);
                 item.put("uri", sampleUris[i] == null ? "" : sampleUris[i]);
+                item.put("builtIn", sampleBuiltIn[i]);
                 savedSamples.put(item);
             }
             project.put("samples", savedSamples);

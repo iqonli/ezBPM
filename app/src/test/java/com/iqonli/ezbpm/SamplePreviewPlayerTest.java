@@ -22,6 +22,8 @@ public class SamplePreviewPlayerTest {
         @Override public int write(short[] data, int offset, int size) {
             if (stopped) return -6;
             if (forcedError < 0) return forcedError;
+            if (firstBlock == null) firstBlock = java.util.Arrays.copyOfRange(data, offset,
+                    offset + Math.min(size, 8));
             int count = Math.min(size, maxWrite);
             written.addAndGet(count);
             return count;
@@ -73,6 +75,21 @@ public class SamplePreviewPlayerTest {
             assertTrue(track.started);
             assertEquals(96, track.written.get());
             assertTrue(track.released);
+        } finally {
+            player.release();
+        }
+    }
+
+    @Test public void stereoPreviewWritesLeftAndRightIndependently() throws Exception {
+        FakeFactory factory = new FakeFactory();
+        SamplePreviewPlayer player = new SamplePreviewPlayer(factory, new FakeRuntime());
+        try {
+            player.play(new PcmSample(new float[]{.25f, .25f}, new float[]{-.5f, -.5f}, "stereo"));
+            await(() -> factory.tracks.size() == 1 && factory.tracks.get(0).released);
+            short[] pcm = factory.tracks.get(0).firstBlock;
+            assertNotNull(pcm);
+            assertEquals(8192, pcm[0], 1);
+            assertEquals(-16384, pcm[1], 1);
         } finally {
             player.release();
         }

@@ -200,10 +200,10 @@ public final class LoopPlaybackEngine {
                 if (written == valid) {
                     int count = Math.min(block.length / 2, current.frameCount - frame);
                     for (int i = 0; i < count; i++) {
-                        float value = current.mono[frame + i];
-                        short pcm = (short) Math.round(Math.max(-1f, Math.min(1f, value)) * 32767f);
-                        block[2 * i] = pcm;
-                        block[2 * i + 1] = pcm;
+                        float left = current.left[frame + i];
+                        float right = current.right[frame + i];
+                        block[2 * i] = (short) Math.round(Math.max(-1f, Math.min(1f, left)) * 32767f);
+                        block[2 * i + 1] = (short) Math.round(Math.max(-1f, Math.min(1f, right)) * 32767f);
                     }
                     valid = count * 2;
                     written = 0;

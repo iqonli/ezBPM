@@ -2,9 +2,29 @@ plugins {
     id "com.android.application"
 }
 
+def bundledSampleArchive = layout.projectDirectory.file("src/main/samples.zip")
+def generatedSampleAssets = layout.buildDirectory.dir("generated/ezbpmAssets")
+
+tasks.register("copyBundledSamples", Copy) {
+    from(bundledSampleArchive)
+    into(generatedSampleAssets)
+    rename { "samples.zip" }
+    doFirst {
+        if (!bundledSampleArchive.asFile.isFile()) {
+            throw new GradleException("Missing original drum samples: app/src/main/samples.zip")
+        }
+    }
+}
+
 android {
     namespace "com.iqonli.ezbpm"
     compileSdk 36
+
+    sourceSets {
+        main {
+            assets.srcDir(generatedSampleAssets)
+        }
+    }
 
     defaultConfig {
         applicationId "com.iqonli.ezbpm"
@@ -37,6 +57,10 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+}
+
+tasks.named("preBuild").configure {
+    dependsOn(tasks.named("copyBundledSamples"))
 }
 
 dependencies {

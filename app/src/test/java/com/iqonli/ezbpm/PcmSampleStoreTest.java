@@ -20,6 +20,20 @@ public class PcmSampleStoreTest {
         }
     }
 
+    @Test public void saveAndLoadPreservesStereoChannels() throws Exception {
+        File directory = Files.createTempDirectory("ezbpm-stereo").toFile();
+        try {
+            float[] left = new float[]{.1f, .2f, .3f};
+            float[] right = new float[]{-.4f, -.5f, -.6f};
+            PcmSampleStore.save(directory, 0, new PcmSample(left, right, "Stereo"));
+            PcmSample loaded = PcmSampleStore.load(directory, 0, "unused");
+            assertArrayEquals(left, loaded.left, 0f);
+            assertArrayEquals(right, loaded.right, 0f);
+        } finally {
+            deleteRecursively(directory);
+        }
+    }
+
     @Test public void missingCacheReturnsNull() throws Exception {
         File directory = Files.createTempDirectory("ezbpm-pcm-empty").toFile();
         try {

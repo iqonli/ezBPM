@@ -252,10 +252,10 @@ public final class SamplePreviewPlayer {
     private static short[] toStereo(PcmSample sample, int offset, int frames) {
         short[] pcm = new short[frames * 2];
         for (int i = 0; i < frames; i++) {
-            float value = Math.max(-1f, Math.min(1f, sample.mono[offset + i]));
-            short encoded = (short) Math.round(value * 32767f);
-            pcm[i * 2] = encoded;
-            pcm[i * 2 + 1] = encoded;
+            float left = Math.max(-1f, Math.min(1f, sample.left[offset + i]));
+            float right = Math.max(-1f, Math.min(1f, sample.right[offset + i]));
+            pcm[i * 2] = (short) Math.round(left * 32767f);
+            pcm[i * 2 + 1] = (short) Math.round(right * 32767f);
         }
         return pcm;
     }

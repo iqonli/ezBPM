@@ -9,6 +9,19 @@ public class PcmConverterTest {
         c.append(ByteBuffer.wrap(new byte[]{0,(byte)128,(byte)255,(byte)128}),0,4);
         assertArrayEquals(new float[]{-.5f,127f/256},c.finish(),.00001f);
     }
+    @Test public void stereoChannelsRemainDistinctAfterResampling() throws Exception {
+        ByteBuffer data = ByteBuffer.allocate(4410 * 4).order(ByteOrder.LITTLE_ENDIAN);
+        for (int i = 0; i < 4410; i++) {
+            data.putShort((short) (Math.sin(i * .1) * 12000));
+            data.putShort((short) (Math.cos(i * .1) * 8000));
+        }
+        PcmConverter converter = new PcmConverter(44100, 2, PcmConverter.PCM_16, 10000);
+        converter.append(data, 0, data.capacity());
+        float[][] stereo = converter.finishStereo();
+        assertEquals(4800, stereo[0].length);
+        assertEquals(stereo[0].length, stereo[1].length);
+        assertNotEquals(stereo[0][100], stereo[1][100], 0.0001f);
+    }
     @Test public void packed24PreservesNegativeSign() throws Exception {
         PcmConverter c=new PcmConverter(48000,1,PcmConverter.PCM_24,100);
         c.append(ByteBuffer.wrap(new byte[]{0,0,(byte)128,(byte)255,(byte)255,127}),0,6);

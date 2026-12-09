@@ -23,7 +23,7 @@ public class LoopPlaybackEngineTest {
     }
     private static final class Fake implements LoopPlaybackEngine.Sink {
         final ArrayList<Short> output=new ArrayList<>();
-        int budget,plays,pauses,flushes,closes,ownerViolations;long owner;
+        int budget,plays,pauses,flushes,closes,ownerViolations;long owner;volatile long headFrames;
         boolean fail,paused=true; // newly opened device is stopped, not playing
         private void owner(){long id=Thread.currentThread().getId();if(owner==0)owner=id;else if(owner!=id)ownerViolations++;}
         public synchronized void grant(int n){budget+=n;}
@@ -41,6 +41,7 @@ public class LoopPlaybackEngineTest {
             int accepted=Math.min(3,Math.min(count,budget)); // deliberately odd stereo short writes
             for(int i=0;i<accepted;i++)output.add(data[offset+i]);budget-=accepted;return accepted;
         }
+        @Override public synchronized long playbackHeadFrames(){return headFrames;}
         @Override public synchronized void close(){owner();closes++;}
     }
     @Test public void partialWritesAndBackpressureDoNotLoseOrRepeatAnyStereoSamples() throws Exception {
@@ -82,6 +83,24 @@ public class LoopPlaybackEngineTest {
             assertEquals(0,sink.ownerViolations);
         } finally {engine.release();until(()->sink.closed()==1);}
     }
+    @Test public void playbackPositionFollowsConsumedFramesAndSwitchesLoopVersionAtBoundary() throws Exception {
+        Fake sink=new Fake();LoopPlaybackEngine engine=new LoopPlaybackEngine(()->sink,null);
+        DrumLoopRenderer.RenderedLoop oldLoop=loop(.1f),newLoop=loop(.3f);
+        try{
+            engine.start(oldLoop);
+            until(()->!sink.stopped());
+            sink.headFrames=123;
+            LoopPlaybackEngine.PlaybackPosition first=engine.getPlaybackPosition();
+            assertSame(oldLoop,first.loop);assertEquals(123,first.frame);
+            sink.grant(1917);until(()->sink.count()==1917);
+            engine.updateLoop(newLoop);sink.grant(3);until(()->sink.count()==1920);
+            sink.headFrames=960;
+            until(()->{LoopPlaybackEngine.PlaybackPosition p=engine.getPlaybackPosition();return p!=null&&p.loop==newLoop;});
+            LoopPlaybackEngine.PlaybackPosition switched=engine.getPlaybackPosition();
+            assertSame(newLoop,switched.loop);assertEquals(0,switched.frame);
+        }finally{engine.release();until(()->sink.closed()==1);}
+    }
+
     @Test public void releaseDuringInitializationStillClosesTheDeviceWithoutPlaying() throws Exception {
         CountDownLatch entering=new CountDownLatch(1),gate=new CountDownLatch(1);Fake sink=new Fake();
         LoopPlaybackEngine engine=new LoopPlaybackEngine(()->{

@@ -3,6 +3,11 @@ package com.iqonli.ezbpm;
 import android.app.Instrumentation;
 import android.app.Activity;
 import android.os.Bundle;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.TextView;
+import android.graphics.Color;
 import android.net.Uri;
 import java.io.*;
 import java.nio.*;
@@ -55,6 +60,102 @@ public final class BackendInstrumentation extends Instrumentation {
         }
         runOnMainSync(()->{Double bpm=(Double)field(activity,"stableBpm");check(bpm!=null&&bpm>=100&&bpm<=130,"TAP touch tempo: "+bpm);});
         Thread.sleep(3200);runOnMainSync(()->check(field(activity,"stableBpm")==null,"idle TAP did not clear"));
+    }
+
+    private Object member(Object target,String name) {
+        try{java.lang.reflect.Field f=target.getClass().getDeclaredField(name);f.setAccessible(true);return f.get(target);}
+        catch(ReflectiveOperationException error){throw new IllegalStateException(error);}
+    }
+    private void setMember(Object target,String name,Object value) {
+        try{java.lang.reflect.Field f=target.getClass().getDeclaredField(name);f.setAccessible(true);f.set(target,value);}
+        catch(ReflectiveOperationException error){throw new IllegalStateException(error);}
+    }
+    private Object invokeArg(MainActivity activity,String name,Class<?> parameter,Object value) {
+        try{java.lang.reflect.Method m=MainActivity.class.getDeclaredMethod(name,parameter);m.setAccessible(true);return m.invoke(activity,value);}
+        catch(ReflectiveOperationException error){throw new IllegalStateException(error);}
+    }
+    private View findDescription(View root,String description) {
+        if(description.equals(root.getContentDescription()))return root;
+        if(root instanceof ViewGroup){
+            ViewGroup group=(ViewGroup)root;
+            for(int i=0;i<group.getChildCount();i++){View found=findDescription(group.getChildAt(i),description);if(found!=null)return found;}
+        }
+        return null;
+    }
+    private void verifyDefaultsMemoryAuditionAndReset() throws Exception {
+        android.content.Intent intent=new android.content.Intent(getTargetContext(),MainActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+        MainActivity first=(MainActivity)startActivitySync(intent);
+        try{
+            await(()->{AtomicBoolean ready=new AtomicBoolean();runOnMainSync(()->ready.set((Integer)field(first,"sampleJobs")==0));return ready.get();});
+            runOnMainSync(()->{
+                java.util.List<?> cards=(java.util.List<?>)field(first,"cards");
+                check(cards.size()==2,"first-install loop must contain exactly two cards");
+                Object play=cards.get(0),wait=cards.get(1);
+                check((Boolean)member(play,"play")&&((Integer)member(play,"sample"))==0&&!(Boolean)member(play,"block"),"default PLAY 1/AWAIT");
+                check(!(Boolean)member(wait,"play")&&"BPM".equals(member(wait,"unit"))&&"120".equals(member(wait,"value"))
+                        &&"1".equals(member(wait,"numerator"))&&"1".equals(member(wait,"denominator")),"default WAIT 120 BPM 1/1");
+                Object playMemory=invokeArg(first,"createCard",boolean.class,true);
+                setMember(playMemory,"sample",4);setMember(playMemory,"block",true);
+                invokeArg(first,"rememberCard",playMemory.getClass(),playMemory);
+                Object waitMemory=invokeArg(first,"createCard",boolean.class,false);
+                setMember(waitMemory,"unit","ms");setMember(waitMemory,"value","275");
+                setMember(waitMemory,"numerator","0.66");setMember(waitMemory,"denominator","1");
+                invokeArg(first,"rememberCard",waitMemory.getClass(),waitMemory);
+                invoke(first,"saveProjectNow");
+            });
+        }finally{runOnMainSync(first::finish);waitForIdleSync();}
+
+        MainActivity restored=(MainActivity)startActivitySync(intent);
+        try{
+            await(()->{AtomicBoolean ready=new AtomicBoolean();runOnMainSync(()->ready.set((Integer)field(restored,"sampleJobs")==0));return ready.get();});
+            runOnMainSync(()->{
+                Object play=invokeArg(restored,"createCard",boolean.class,true);
+                check(((Integer)member(play,"sample"))==4&&(Boolean)member(play,"block"),"PLAY memory did not persist");
+                Object wait=invokeArg(restored,"createCard",boolean.class,false);
+                check("ms".equals(member(wait,"unit"))&&"275".equals(member(wait,"value"))
+                        &&"0.66".equals(member(wait,"numerator"))&&"1".equals(member(wait,"denominator")),"WAIT memory did not persist");
+                set(restored,"playMemory",null);set(restored,"waitMemory",null);invoke(restored,"saveProjectNow");
+                TextView[] tabs=(TextView[])field(restored,"tabs");tabs[1].getParent().performClick();
+            });
+            AtomicReference<View> choice=new AtomicReference<>();
+            runOnMainSync(()->choice.set(findDescription(restored.getWindow().getDecorView(),"PLAY 音色 2")));
+            check(choice.get()!=null,"PLAY sample selector accessibility");
+            runOnMainSync(()->choice.get().performClick());
+            SamplePreviewPlayer preview=(SamplePreviewPlayer)field(restored,"previewPlayer");
+            await(preview::isPlaying);
+            Button transport=(Button)field(restored,"playButton");
+            runOnMainSync(transport::performClick);
+            await(()->!preview.isPlaying());
+            await(()->uiBoolean(restored,"playing"));
+            Button[] bankButtons=(Button[])field(restored,"sampleButtons");
+            await(()->{
+                int color=bankButtons[0].getBackgroundTintList().getDefaultColor();
+                return Color.red(color)<238;
+            });
+            runOnMainSync(()->{
+                int bg=bankButtons[0].getBackgroundTintList().getDefaultColor();
+                int expected=Color.rgb(255-Color.red(bg),255-Color.green(bg),255-Color.blue(bg));
+                check(bankButtons[0].getCurrentTextColor()==expected,"sample meter text must be background inverse");
+                Object list=field(restored,"list");
+                RecyclerView recycler=(RecyclerView)list;
+                RecyclerView.ViewHolder holder=recycler.findViewHolderForAdapterPosition(0);
+                check(holder!=null,"first card holder missing");
+                ClipDrawable fill=(ClipDrawable)member(holder,"progressFill");
+                check(fill.getLevel()>0,"card handle progress did not follow AudioTrack");
+                transport.performClick();
+                String[] names=(String[])field(restored,"samples");names[0]="Custom";
+                PcmSample[] samples=(PcmSample[])field(restored,"pcmSamples");
+                PcmSample custom=new PcmSample(new float[]{.2f,.3f,.4f},"Custom");samples[0]=custom;
+                try{PcmSampleStore.save(restored.getFilesDir(),0,custom);}catch(Exception error){throw new IllegalStateException(error);}
+                check(bankButtons[0].performLongClick(),"top sample long-press reset listener missing");
+            });
+            await(()->{try{return PcmSampleStore.load(restored.getFilesDir(),0,"unused")==null;}catch(IOException error){return false;}});
+            runOnMainSync(()->{
+                check("Kick".equals(((String[])field(restored,"samples"))[0]),"long press did not restore built-in name");
+                check("Kick".equals(((PcmSample[])field(restored,"pcmSamples"))[0].name),"long press did not restore built-in PCM");
+                check(((String[])field(restored,"sampleUris"))[0]==null,"long press retained imported URI");
+            });
+        }finally{runOnMainSync(restored::finish);waitForIdleSync();}
     }
     private void restoredSamplesCannotRestartPausedPlayback() throws Exception {
         android.content.Intent intent=new android.content.Intent(getTargetContext(),MainActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -111,8 +212,9 @@ public final class BackendInstrumentation extends Instrumentation {
                 engine.updateLoop(loop);Thread.sleep(150);check(flushed.get()==1,"running update unexpectedly flushed");
             }finally{engine.release();await(()->closed.get()==1);}
             check(error.get()==null,"AudioTrack failure: "+error.get());
+            verifyDefaultsMemoryAuditionAndReset();
             restoredSamplesCannotRestartPausedPlayback();
-            result.putString("stream","BACKEND_NATIVE_OK: WAV decoding 16/44.1/48 kHz, corrupt input, cache, real AudioTrack play/pause/flush/resume/update/release, Activity sample-restore/pause race, real-touch TAP and idle expiry\n");
+            result.putString("stream","BACKEND_NATIVE_OK: WAV decoding, PCM cache, AudioTrack loop and one-shot preview, TAP, 16-point Normal/Swing, default loop, independent persistent card memories, long-press sample reset, PCM meter, card progress and sample-restore/pause race\n");
             finish(Activity.RESULT_OK,result);
         }catch(Throwable failure){
             StringWriter trace=new StringWriter();failure.printStackTrace(new PrintWriter(trace));result.putString("stream",trace.toString());finish(Activity.RESULT_CANCELED,result);

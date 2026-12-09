@@ -70,12 +70,32 @@ public class DrumLoopRendererTest {
         assertEquals(0.17f, loop.mono[80], 0.0001f);
     }
 
+    @Test public void emptyPlanIsAValidSilentLoop() {
+        DrumLoopRenderer.RenderedLoop loop = DrumLoopRenderer.render(Collections.emptyList(), bank(new float[]{0.1f}));
+        assertEquals(DrumLoopRenderer.MIN_LOOP_FRAMES, loop.frameCount);
+        for (float value : loop.mono) assertEquals(0f, value, 0f);
+    }
+
+    @Test public void actualPerSlotPcmAmplitudeAndCardProgressAreExposed() {
+        float[] pcm = new float[480];
+        Arrays.fill(pcm, 0.2f);
+        DrumLoopRenderer.RenderedLoop loop = DrumLoopRenderer.render(Arrays.asList(
+                new DrumLoopRenderer.Card(101L, true, 0, false, "BPM", "120", "1", "1"),
+                new DrumLoopRenderer.Card(102L, false, 0, false, "ms", "20", "1", "1")
+        ), bank(pcm));
+        assertEquals(0f, loop.cardProgress(101L, 0), 0f);
+        assertEquals(0.5f, loop.cardProgress(101L, 240), 0.001f);
+        assertEquals(1f, loop.cardProgress(101L, 480), 0.001f);
+        assertEquals(0f, loop.cardProgress(102L, 0), 0f);
+        assertEquals(0.5f, loop.cardProgress(102L, 480), 0.001f);
+        float[] levels = new float[8];
+        loop.sampleRmsAt(0, levels);
+        assertEquals(0.17f, levels[0], 0.001f);
+        for (int i = 1; i < 8; i++) assertEquals(0f, levels[i], 0f);
+    }
+
     @Test public void invalidPlansAreRejected() {
         PcmSample[] samples = bank(new float[]{0.1f,0.1f});
-        try {
-            DrumLoopRenderer.render(Collections.emptyList(), samples);
-            fail("empty plan must fail");
-        } catch (IllegalArgumentException expected) { }
         try {
             DrumLoopRenderer.render(Collections.singletonList(waitMs("100","1","0")), samples);
             fail("zero denominator must fail");

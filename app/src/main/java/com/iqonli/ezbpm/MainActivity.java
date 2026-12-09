@@ -350,7 +350,7 @@ public class MainActivity extends Activity {
         for (int i = 0; i < 8; i++) {
             final int sample = i;
             Button b = button(String.valueOf(i + 1), false); sampleButtons[i] = b; b.setTextSize(17); b.setPadding(0, 0, 0, 0);
-            b.setContentDescription("音色 " + (i + 1) + "，" + samples[i] + "，点击加载音频");
+            b.setContentDescription("音色 " + (i + 1) + "，" + samples[i] + "，点击导入，长按恢复内置音色");
             sampleRow.addView(b, lp(0, 48, 1));
             b.setOnClickListener(v -> { if (editable()) chooseSampleFile(sample); });
             b.setOnLongClickListener(v -> { if (editable()) resetSample(sample); return true; });
@@ -664,6 +664,7 @@ public class MainActivity extends Activity {
             LinearLayout line=row();
             for(int x=0;x<4;x++) {
                 final int n=y*4+x; Button b=button(""+(n+1),item.sample==n);b.setTextSize(17);b.setPadding(0,0,0,0);
+                b.setContentDescription("PLAY 音色 " + (n + 1));
                 choices.add(b); line.addView(b,lp(0,48,1));
                 b.setOnClickListener(v->{
                     if(!editable())return; item.sample=n;
@@ -795,7 +796,10 @@ public class MainActivity extends Activity {
     }
     private void syncVisualUpdates(){
         if(mainHandler==null)return;mainHandler.removeCallbacks(visualTask);
-        if(playing&&drumPage&&sampleButtons[0]!=null){mainHandler.post(visualTask);return;}
+        if(playing&&drumPage&&sampleButtons[0]!=null){
+            for(int i=0;i<sampleShades.length;i++)sampleShades[i]=-1;
+            mainHandler.post(visualTask);return;
+        }
         resetSampleMeters();
         if(loopPlayer!=null&&loopPlayer.isRunning())updateCardProgress();else resetCardProgress();
     }

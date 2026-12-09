@@ -25,6 +25,33 @@ public class TapTempoEngineTest {
         assertEquals(120.0, result.bpm, 2.0);
     }
 
+    @Test public void normalRetainsSixteenValidIntervals() {
+        TapTempoEngine engine = new TapTempoEngine();
+        long time = 0;
+        engine.tap(time);
+        for (int i = 0; i < 9; i++) { time += 500; engine.tap(time); }
+        TapTempoEngine.Result result = null;
+        for (int i = 0; i < 7; i++) { time += 600; result = engine.tap(time); }
+        assertNotNull(result);
+        assertEquals(16, result.intervalCount);
+        assertEquals(60000.0 / 550.0, result.bpm, 0.001);
+    }
+
+    @Test public void swingRetainsSixteenCompleteBeatPoints() {
+        TapTempoEngine engine = new TapTempoEngine();
+        engine.setMode(TapTempoEngine.Mode.SWING);
+        long time = 0;
+        engine.tap(time);
+        for (int beat = 0; beat < 16; beat++) {
+            long subdivision = beat < 9 ? 250 : 300;
+            time += subdivision; engine.tap(time);
+            time += subdivision; engine.tap(time);
+        }
+        TapTempoEngine.Result result = engine.tap(time);
+        assertEquals(32, result.intervalCount);
+        assertEquals(60000.0 / 550.0, result.bpm, 0.001);
+    }
+
     @Test public void normalTempoChangeDiscardsOldWindow() {
         TapTempoEngine engine = new TapTempoEngine();
         engine.tap(0);

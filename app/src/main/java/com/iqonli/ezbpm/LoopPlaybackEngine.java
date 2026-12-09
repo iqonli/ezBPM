@@ -48,9 +48,9 @@ public final class LoopPlaybackEngine {
     }
 
     public void start(DrumLoopRenderer.RenderedLoop loop) {
-        if (loop == null || loop.frameCount == 0) throw new IllegalArgumentException("循环缓冲区为空");
+        if (loop == null || loop.frameCount == 0) throw new IllegalArgumentException("Loop buffer is empty");
         synchronized (lock) {
-            if (released) throw new IllegalStateException("播放器已经释放");
+            if (released) throw new IllegalStateException("Playback engine has been released");
             pending = loop;
             if (worker != null) {
                 if (running) {
@@ -198,7 +198,7 @@ public final class LoopPlaybackEngine {
                     }
                 }
                 if (current == null || current.frameCount == 0)
-                    throw new IllegalStateException("循环缓冲区无效");
+                    throw new IllegalStateException("Loop buffer is invalid");
                 if (written == valid) {
                     int count = Math.min(block.length / 2, current.frameCount - frame);
                     for (int i = 0; i < count; i++) {
@@ -212,7 +212,7 @@ public final class LoopPlaybackEngine {
                 }
                 int accepted = sink.write(block, written, valid - written);
                 if (accepted < 0 || accepted > valid - written)
-                    throw new IllegalStateException("AudioTrack 写入失败，错误码 " + accepted);
+                    throw new IllegalStateException("AudioTrack write failed with error code " + accepted);
                 if (accepted == 0) {
                     synchronized (lock) {
                         if (running && !paused) lock.wait(4);

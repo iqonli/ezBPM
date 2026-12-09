@@ -185,10 +185,10 @@ public final class LoopFormatCodec {
     private static Map<String, Object> fields(Map<?, ?> object, int index) {
         HashMap<String, Object> result = new HashMap<>();
         for (Map.Entry<?, ?> entry : object.entrySet()) {
-            if (!(entry.getKey() instanceof String)) throw itemError(index, "字段名称必须是字符串");
+            if (!(entry.getKey() instanceof String)) throw itemError(index, "Field names must be strings");
             String key = (String) entry.getKey();
             String normalized = key.toLowerCase(Locale.ROOT);
-            if (result.containsKey(normalized)) throw itemError(index, "存在重复字段 " + key);
+            if (result.containsKey(normalized)) throw itemError(index, "Duplicate field " + key);
             result.put(normalized, entry.getValue());
         }
         return result;
@@ -200,7 +200,7 @@ public final class LoopFormatCodec {
             missing.removeAll(fields.keySet());
             HashSet<String> extra = new HashSet<>(fields.keySet());
             extra.removeAll(expected);
-            throw itemError(index, "字段不完整；缺少 " + missing + "，多余 " + extra);
+            throw itemError(index, "Fields are incomplete; missing " + missing + "; unexpected " + extra);
         }
     }
 
@@ -212,16 +212,16 @@ public final class LoopFormatCodec {
 
     private static String string(Object value, int index, String field) {
         if (!(value instanceof String) || ((String) value).trim().isEmpty())
-            throw itemError(index, field + " 必须是非空字符串");
+            throw itemError(index, field + " must be a non-empty string");
         return ((String) value).trim();
     }
 
     private static String numeric(Object value, int index, String field) {
-        if (!(value instanceof Number)) throw itemError(index, field + " 必须是 JSON 数字");
+        if (!(value instanceof Number)) throw itemError(index, field + " must be a JSON number");
         try {
             return number(value.toString());
         } catch (RuntimeException error) {
-            throw itemError(index, field + " 必须是有限数字");
+            throw itemError(index, field + " must be a finite number");
         }
     }
 
@@ -230,7 +230,7 @@ public final class LoopFormatCodec {
             if (!(value instanceof Number)) throw new NumberFormatException();
             return new BigDecimal(value.toString()).intValueExact();
         } catch (RuntimeException error) {
-            throw itemError(index, field + " 必须是整数");
+            throw itemError(index, field + " must be an integer");
         }
     }
 
@@ -238,29 +238,29 @@ public final class LoopFormatCodec {
         try {
             return new BigDecimal(value).intValueExact();
         } catch (RuntimeException error) {
-            throw lineError(line, field + " 必须是整数");
+            throw lineError(line, field + " must be an integer");
         }
     }
 
     private static void validateWait(String value, String numerator, String denominator, int index) {
         try {
             BigDecimal v = new BigDecimal(value), n = new BigDecimal(numerator), d = new BigDecimal(denominator);
-            if (v.signum() <= 0) throw itemError(index, "value 必须大于 0");
-            if (n.signum() < 0) throw itemError(index, "numerator 不能小于 0");
-            if (d.signum() <= 0) throw itemError(index, "denominator 必须大于 0");
+            if (v.signum() <= 0) throw itemError(index, "value must be greater than 0");
+            if (n.signum() < 0) throw itemError(index, "numerator cannot be negative");
+            if (d.signum() <= 0) throw itemError(index, "denominator must be greater than 0");
         } catch (NumberFormatException error) {
-            throw itemError(index, "value、numerator、denominator 必须是有限数字");
+            throw itemError(index, "value、numerator、denominator must be a finite number");
         }
     }
 
     private static void validateWaitLine(String value, String numerator, String denominator, int line) {
         try {
             BigDecimal v = new BigDecimal(value), n = new BigDecimal(numerator), d = new BigDecimal(denominator);
-            if (v.signum() <= 0) throw lineError(line, "value 必须大于 0");
-            if (n.signum() < 0) throw lineError(line, "numerator 不能小于 0");
-            if (d.signum() <= 0) throw lineError(line, "denominator 必须大于 0");
+            if (v.signum() <= 0) throw lineError(line, "value must be greater than 0");
+            if (n.signum() < 0) throw lineError(line, "numerator cannot be negative");
+            if (d.signum() <= 0) throw lineError(line, "denominator must be greater than 0");
         } catch (NumberFormatException error) {
-            throw lineError(line, "value、numerator、denominator 必须是有限数字");
+            throw lineError(line, "value、numerator、denominator must be a finite number");
         }
     }
 
@@ -371,7 +371,7 @@ public final class LoopFormatCodec {
                 skipWhitespace();
                 expect(':');
                 Object value = readValue();
-                if (values.containsKey(key)) fail("存在重复字段 " + key);
+                if (values.containsKey(key)) fail("Duplicate field " + key);
                 values.put(key, value);
                 skipWhitespace();
                 if (consume('}')) return values;

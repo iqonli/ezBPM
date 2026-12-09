@@ -27,7 +27,7 @@ public final class LoopAudioPlayer {
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO);
             int minimum = AudioTrack.getMinBufferSize(PcmSample.SAMPLE_RATE,
                     AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT);
-            if(minimum <= 0) throw new IllegalStateException("设备不支持 48 kHz 双声道 PCM 输出");
+            if(minimum <= 0) throw new IllegalStateException("Device does not support 48 kHz stereo PCM output");
             track = new AudioTrack.Builder()
                     .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                             .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
@@ -35,7 +35,7 @@ public final class LoopAudioPlayer {
                             .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
                     .setBufferSizeInBytes(Math.max(minimum, PcmSample.SAMPLE_RATE * 4 / 20))
                     .setTransferMode(AudioTrack.MODE_STREAM).build();
-            if(track.getState() != AudioTrack.STATE_INITIALIZED) { track.release(); throw new IllegalStateException("AudioTrack 初始化失败"); }
+            if(track.getState() != AudioTrack.STATE_INITIALIZED) { track.release(); throw new IllegalStateException("AudioTrack initialization failed"); }
         }
         @Override public void play() { track.play(); }
         @Override public void pause() { track.pause(); }

@@ -1113,7 +1113,7 @@ public class MainActivity extends Activity {
         meterGeneration.incrementAndGet();
         Choreographer choreographer = Choreographer.getInstance();
         choreographer.removeFrameCallback(visualFrameCallback);
-        if(playing&&drumPage&&sampleButtons[0]!=null){
+        if(playing&&drumPage&&sampleButtons.length>0&&sampleButtons[0]!=null){
             for(int i=0;i<sampleShades.length;i++)sampleShades[i]=-1;
             choreographer.postFrameCallback(visualFrameCallback);
             return;
@@ -1131,7 +1131,7 @@ public class MainActivity extends Activity {
     private void requestSampleMeter(LoopPlaybackEngine.PlaybackPosition position){
         if(meterExecutor==null||!meterPending.compareAndSet(false,true))return;
         final int generation=meterGeneration.get();
-        final float[] levels=new float[8];
+        final float[] levels=new float[position.loop.sampleCount];
         try{
             meterExecutor.execute(()->{
                 boolean sampled=false;
@@ -1150,8 +1150,9 @@ public class MainActivity extends Activity {
         }catch(java.util.concurrent.RejectedExecutionException ignored){meterPending.set(false);}
     }
     private void updateSampleMeterLevels(float[] levels){
-        System.arraycopy(levels,0,sampleLevels,0,8);
-        for(int i=0;i<sampleButtons.length;i++){
+        if (levels.length > sampleLevels.length) resizeSampleBank(levels.length);
+        System.arraycopy(levels,0,sampleLevels,0,Math.min(levels.length,sampleLevels.length));
+        for(int i=0;i<sampleButtons.length&&i<levels.length;i++){
             Button button=sampleButtons[i];if(button==null)continue;
             int shade=238-Math.round(238f*Math.min(1f,sampleLevels[i]/0.65f));
             if(sampleShades[i]!=shade){
@@ -1203,7 +1204,7 @@ public class MainActivity extends Activity {
         if (request != 100) return;
         int sample = importing;
         importing = -1;
-        if (result != RESULT_OK || data == null || data.getData() == null || sample < 0 || sample > 7) return;
+        if (result != RESULT_OK || data == null || data.getData() == null || sample < 0 || sample >= samples.length) return;
 
         Uri uri = data.getData();
         String name = getDisplayName(uri);
@@ -1268,15 +1269,17 @@ public class MainActivity extends Activity {
             final String savedUri = sampleUris[index];
             final String savedName = samples[index];
             final boolean requestedBuiltIn = sampleBuiltIn[index];
+            if (index >= BuiltInSamples.NAMES.length && !requestedBuiltIn
+                    && (savedUri == null || savedUri.isEmpty())) continue;
             final int token = sampleLoadGeneration.incrementAndGet(index);
             sampleJobs++;
             sampleExecutor.execute(() -> {
                 PcmSample decoded = null;
                 File source = null;
-                boolean useBuiltIn = requestedBuiltIn;
+                boolean useBuiltIn = requestedBuiltIn && index < BuiltInSamples.NAMES.length;
                 String failure = null;
                 try {
-                    if (requestedBuiltIn) {
+                    if (useBuiltIn) {
                         PcmSampleStore.delete(getFilesDir(), index);
                         source = BuiltInSamples.materialize(this, index);
                         decoded = AudioSampleDecoder.decodeFile(this, source, BuiltInSamples.NAMES[index]);
@@ -1289,20 +1292,18 @@ public class MainActivity extends Activity {
                         if (decoded == null && savedUri != null && !savedUri.isEmpty()) {
                             decoded = AudioSampleDecoder.decode(this, Uri.parse(savedUri), savedName);
                             synchronized (PcmSampleStore.class) {
-                                if (token == sampleLoadGeneration.get(index)) {
-                                    PcmSampleStore.save(getFilesDir(), index, decoded);
-                                }
+                                if (token == sampleLoadGeneration.get(index)) PcmSampleStore.save(getFilesDir(), index, decoded);
                             }
                         }
-                        if (decoded == null) {
+                        if (decoded == null && index < BuiltInSamples.NAMES.length) {
                             source = BuiltInSamples.materialize(this, index);
                             decoded = AudioSampleDecoder.decodeFile(this, source, BuiltInSamples.NAMES[index]);
                             useBuiltIn = true;
                         }
                     }
                 } catch (Exception error) {
-                    failure = error.getMessage() == null ? "无法载入音色" : error.getMessage();
-                    if (requestedBuiltIn || savedUri == null || savedUri.isEmpty()) {
+                    failure = error.getMessage() == null ? "Sample load failed" : error.getMessage();
+                    if (index < BuiltInSamples.NAMES.length && (requestedBuiltIn || savedUri == null || savedUri.isEmpty())) {
                         decoded = BuiltInSamples.create(index);
                         useBuiltIn = true;
                     }
@@ -1332,15 +1333,15 @@ public class MainActivity extends Activity {
                             sampleSourceFiles[index] = null;
                         }
                         if (loaded.truncated) {
-                            Toast.makeText(this, "音色 " + (index + 1) + " 已截取前 15 秒",
+                            Toast.makeText(this, "Sample " + (index + 1) + " truncated to 15 seconds",
                                     Toast.LENGTH_SHORT).show();
                         }
                         if (errorMessage != null && restoredBuiltIn && original == null) {
-                            Toast.makeText(this, "原始采样载入失败，暂用合成音色：" + errorMessage,
+                            Toast.makeText(this, "Built-in Sample load failed; using generated fallback: " + errorMessage,
                                     Toast.LENGTH_LONG).show();
                         }
-                    } else {
-                        Toast.makeText(this, "音色 " + (index + 1) + " 载入失败：" + errorMessage,
+                    } else if (errorMessage != null) {
+                        Toast.makeText(this, "Sample " + (index + 1) + " load failed: " + errorMessage,
                                 Toast.LENGTH_LONG).show();
                     }
                     updateSampleDescriptions();

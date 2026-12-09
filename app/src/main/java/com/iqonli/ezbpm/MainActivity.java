@@ -1545,7 +1545,7 @@ public class MainActivity extends Activity {
         Uri uri = data.getData();
         String name = getDisplayName(uri);
         final int slot = sample;
-        final int token = sampleLoadGeneration.incrementAndGet(slot);
+        final int token = nextSampleGeneration(slot);
         sampleJobs++;
         sampleExecutor.execute(() -> {
             PcmSample decoded = null;
@@ -1564,7 +1564,7 @@ public class MainActivity extends Activity {
             mainHandler.post(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 sampleJobs--;
-                if (token != sampleLoadGeneration.get(slot)) { samplesSettled(); return; }
+                if (token != currentSampleGeneration(slot)) { samplesSettled(); return; }
                 if (loaded == null) {
                     Toast.makeText(this, "Audio import failed: " + errorMessage, Toast.LENGTH_LONG).show();
                     samplesSettled(); return;
@@ -1626,7 +1626,7 @@ public class MainActivity extends Activity {
                         if (decoded == null && savedUri != null && !savedUri.isEmpty()) {
                             decoded = AudioSampleDecoder.decode(this, Uri.parse(savedUri), savedName);
                             synchronized (PcmSampleStore.class) {
-                                if (token == sampleLoadGeneration.get(index)) PcmSampleStore.save(getFilesDir(), index, decoded);
+                                if (token == currentSampleGeneration(index)) PcmSampleStore.save(getFilesDir(), index, decoded);
                             }
                         }
                         if (decoded == null && index < BuiltInSamples.NAMES.length) {
@@ -1649,7 +1649,7 @@ public class MainActivity extends Activity {
                 mainHandler.post(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     sampleJobs--;
-                    if (token != sampleLoadGeneration.get(index)) {
+                    if (token != currentSampleGeneration(index)) {
                         samplesSettled();
                         return;
                     }

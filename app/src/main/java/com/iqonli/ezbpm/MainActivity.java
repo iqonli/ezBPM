@@ -346,6 +346,8 @@ public class MainActivity extends Activity {
     private LinearLayout dropPanel;
     private float grabY;
     private boolean dropping;
+    private ViewGroup fabParent;
+    private ViewGroup.LayoutParams fabLayout;
     private void installDrag(CardHolder h) {
         h.drag.setOnTouchListener((v,e)->{
             if(e.getActionMasked()!=MotionEvent.ACTION_DOWN || !editable()) return false;
@@ -357,7 +359,10 @@ public class MainActivity extends Activity {
             FrameLayout decor=(FrameLayout)getWindow().getDecorView();
             decor.addView(ghost,new FrameLayout.LayoutParams(h.card.getWidth(),h.card.getHeight()));
             ghost.setX(loc[0]);ghost.setY(loc[1]);ghost.setElevation(dp(24));h.card.setAlpha(0f);
-            addButton.setTranslationZ(dp(32));return true;
+            fabParent=(ViewGroup)addButton.getParent();fabLayout=addButton.getLayoutParams();
+            int[] fabPosition=new int[2];addButton.getLocationOnScreen(fabPosition);
+            fabParent.removeView(addButton);decor.addView(addButton,new FrameLayout.LayoutParams(dp(56),dp(56)));
+            addButton.setX(fabPosition[0]);addButton.setY(fabPosition[1]);addButton.setTranslationZ(dp(32));return true;
         });
     }
     private void moveDrag(MotionEvent e) {
@@ -396,7 +401,8 @@ public class MainActivity extends Activity {
         }
         dragging.card.setAlpha(1f);((ViewGroup)ghost.getParent()).removeView(ghost);
         if(dropPanel!=null)pageHost.removeView(dropPanel);
-        dropPanel=null;ghost=null;dragging=null;dropping=false;addButton.setTranslationZ(0);
+        dropPanel=null;ghost=null;dragging=null;dropping=false;
+        ((ViewGroup)addButton.getParent()).removeView(addButton);addButton.setX(0);addButton.setY(0);addButton.setTranslationZ(0);fabParent.addView(addButton,fabLayout);
     }
 
     private void buildPlay(LinearLayout card, CardItem item) {
@@ -412,8 +418,8 @@ public class MainActivity extends Activity {
             samplesRow.addView(line);
         }
         LinearLayout controls=row(); controls.addView(samplesRow,lp(0,-2,1));
-        Switch mode=new Switch(this); mode.setText("BLOCK"); mode.setChecked(item.block);
-        mode.setOnCheckedChangeListener((v,on)->item.block=on);
+        Switch mode=new Switch(this); mode.setText(item.block?"BLOCK":"AWAIT"); mode.setChecked(item.block);
+        mode.setOnCheckedChangeListener((v,on)->{item.block=on;mode.setText(on?"BLOCK":"AWAIT");});
         LinearLayout right=column(); right.setGravity(Gravity.BOTTOM); right.addView(mode,lp(-1,48));
         controls.addView(right,lp(104,104)); card.addView(controls);
     }

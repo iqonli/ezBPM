@@ -77,6 +77,7 @@ public class LoopFormatCodecTest {
         assertInvalid("[{\"type\":\"play\",\"mode\":\"await\",\"samples\":[0]}]");
         assertInvalid("[{\"type\":\"play\",\"mode\":\"await\",\"samples\":[1.2]}]");
         assertInvalid("[{\"type\":\"play\",\"mode\":\"await\",\"samples\":[1],\"vibration\":\"yes\"}]");
+        assertInvalid("[{\"type\":\"play\",\"mode\":\"await\",\"samples\":[1],\"vibration\":null}]");
         assertInvalid("[{\"type\":\"play\",\"mode\":\"await\"}]");
         assertInvalid("[{\"type\":\"play\",\"mode\":\"await\",\"sample\":1,\"extra\":2}]");
     }

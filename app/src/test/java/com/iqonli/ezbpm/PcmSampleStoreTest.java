@@ -34,6 +34,21 @@ public class PcmSampleStoreTest {
         }
     }
 
+    @Test public void sampleSlotsAreNotLimitedToEight() throws Exception {
+        File directory = Files.createTempDirectory("ezbpm-pcm-dynamic").toFile();
+        try {
+            PcmSampleStore.save(directory, 127, new PcmSample(new float[]{.2f, -.3f}, "Sample 128"));
+            PcmSample loaded = PcmSampleStore.load(directory, 127, "ignored");
+            assertNotNull(loaded);
+            assertEquals("Sample 128", loaded.name);
+            assertArrayEquals(new float[]{.2f, -.3f}, loaded.mono, 0f);
+            PcmSampleStore.delete(directory, 127);
+            assertNull(PcmSampleStore.load(directory, 127, "ignored"));
+        } finally {
+            deleteRecursively(directory);
+        }
+    }
+
     @Test public void missingCacheReturnsNull() throws Exception {
         File directory = Files.createTempDirectory("ezbpm-pcm-empty").toFile();
         try {

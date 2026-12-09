@@ -24,10 +24,10 @@ public final class PcmSampleStore {
     public static synchronized void save(File filesDir, int slot, PcmSample sample) throws IOException {
         validateSlot(slot);
         if (sample == null || sample.frameCount() <= 0 || sample.frameCount() > MAX_FRAMES) {
-            throw new IOException("PCM 音色长度无效");
+            throw new IOException("PCM Sample length is invalid");
         }
         File directory = new File(filesDir, "audio-samples");
-        if (!directory.exists() && !directory.mkdirs()) throw new IOException("无法创建音色缓存目录");
+        if (!directory.exists() && !directory.mkdirs()) throw new IOException("Unable to create Sample cache directory");
         File target = fileFor(directory, slot);
         File temporary = File.createTempFile(target.getName(), ".tmp", directory);
         try (FileOutputStream file = new FileOutputStream(temporary);
@@ -49,7 +49,7 @@ public final class PcmSampleStore {
         }
         if (Thread.currentThread().isInterrupted()) {
             temporary.delete();
-            throw new java.io.InterruptedIOException("音色缓存写入已取消");
+            throw new java.io.InterruptedIOException("Sample cache write was cancelled");
         }
         try {
             Files.move(temporary.toPath(), target.toPath(),
@@ -59,7 +59,7 @@ public final class PcmSampleStore {
                 Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
             } catch (IOException moveFailed) {
                 temporary.delete();
-                throw new IOException("无法完成音色缓存写入", moveFailed);
+                throw new IOException("Unable to complete Sample cache write", moveFailed);
             }
         }
     }
@@ -71,18 +71,18 @@ public final class PcmSampleStore {
         try (DataInputStream input = new DataInputStream(new BufferedInputStream(new FileInputStream(target)))) {
             int magic = input.readInt();
             if (magic != LEGACY_MAGIC && magic != MONO_MAGIC && magic != STEREO_MAGIC) {
-                throw new IOException("PCM 缓存标识错误");
+                throw new IOException("PCM cache signature is invalid");
             }
             int sampleRate = input.readInt();
             int frames = input.readInt();
             if (sampleRate != PcmSample.SAMPLE_RATE || frames <= 0 || frames > MAX_FRAMES) {
-                throw new IOException("PCM 缓存参数无效");
+                throw new IOException("PCM cache parameters are invalid");
             }
             long legacyExpected = HEADER_BYTES + (long) frames * 4L;
             String storedName = magic == LEGACY_MAGIC ? name : input.readUTF();
             boolean truncated = magic != LEGACY_MAGIC && input.readBoolean();
             if (magic == LEGACY_MAGIC && target.length() != legacyExpected) {
-                throw new IOException("PCM 缓存长度不匹配");
+                throw new IOException("PCM cache length does not match");
             }
             float[] left = new float[frames];
             float[] right = new float[frames];
@@ -90,10 +90,10 @@ public final class PcmSampleStore {
                 left[i] = input.readFloat();
                 right[i] = magic == STEREO_MAGIC ? input.readFloat() : left[i];
                 if (!Float.isFinite(left[i]) || !Float.isFinite(right[i])) {
-                    throw new IOException("PCM 缓存包含非有限数值");
+                    throw new IOException("PCM cache contains a non-finite value");
                 }
             }
-            if (input.read() != -1) throw new IOException("PCM 缓存包含多余数据");
+            if (input.read() != -1) throw new IOException("PCM cache contains trailing data");
             return new PcmSample(left, right, storedName, truncated);
         }
     }

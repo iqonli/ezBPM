@@ -28,7 +28,7 @@ public final class PcmSample {
         if (left == null || right == null || left.length == 0 || left.length != right.length) {
             throw new IllegalArgumentException("Audio sample is empty or channel lengths differ");
         }
-        if (left.length > MAX_FRAMES) throw new IllegalArgumentException("音色超过 15 秒");
+        if (left.length > MAX_FRAMES) throw new IllegalArgumentException("Sample exceeds 15 seconds");
         this.left = left.clone();
         this.right = right.clone();
         this.mono = new float[left.length];
@@ -36,7 +36,7 @@ public final class PcmSample {
             float l = this.left[i];
             float r = this.right[i];
             if (!Float.isFinite(l) || !Float.isFinite(r)) {
-                throw new IllegalArgumentException("音色包含非有限数值");
+                throw new IllegalArgumentException("Sample contains a non-finite value");
             }
             this.mono[i] = (l + r) * 0.5f;
         }

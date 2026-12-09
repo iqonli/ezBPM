@@ -18,11 +18,11 @@ public final class PcmConverter {
     public PcmConverter(int rate, int channels, int encoding, int limit) throws IOException {
         if (rate < 1000 || rate > 768000 || channels < 1 || channels > 32
                 || limit < 1 || limit > PcmSample.MAX_FRAMES) {
-            throw new IOException("音频采样率、声道数或长度无效");
+            throw new IOException("Audio sample rate, channel count or length is invalid");
         }
         int bytes = encoding == PCM_8 ? 1 : encoding == PCM_16 ? 2
                 : encoding == PCM_24 ? 3 : (encoding == PCM_FLOAT || encoding == PCM_32) ? 4 : 0;
-        if (bytes == 0) throw new IOException("暂不支持该 PCM 编码：" + encoding);
+        if (bytes == 0) throw new IOException("Unsupported PCM encoding: " + encoding);
         this.rate = rate;
         this.channels = channels;
         this.encoding = encoding;
@@ -36,7 +36,7 @@ public final class PcmConverter {
 
     public void append(ByteBuffer source, int offset, int length) throws IOException {
         if (offset < 0 || length < 0 || offset > source.capacity() - length || length % bytesPerFrame != 0) {
-            throw new IOException("解码器返回了损坏的 PCM 缓冲区");
+            throw new IOException("Decoder returned a malformed PCM buffer");
         }
         ByteBuffer data = source.duplicate().order(ByteOrder.LITTLE_ENDIAN);
         data.clear();
@@ -44,7 +44,7 @@ public final class PcmConverter {
         data.limit(offset + length);
         while (data.remaining() >= bytesPerFrame && size < limit) {
             if (Thread.currentThread().isInterrupted()) {
-                throw new java.io.InterruptedIOException("音频解码已取消");
+                throw new java.io.InterruptedIOException("Audio decoding was cancelled");
             }
             double sumLeft = 0, sumRight = 0;
             int leftCount = 0, rightCount = 0;
@@ -109,7 +109,7 @@ public final class PcmConverter {
     }
 
     public float[][] finishStereo() throws IOException {
-        if (inputFrames == 0) throw new IOException("音频解码后没有可用 PCM 数据");
+        if (inputFrames == 0) throw new IOException("No usable PCM data was decoded");
         int expected = (int) Math.min(limit,
                 Math.round(inputFrames * (double) PcmSample.SAMPLE_RATE / rate));
         while (size < Math.max(1, expected)) add(previousLeft, previousRight);

@@ -19,7 +19,6 @@ import android.os.Bundle;
 import android.provider.OpenableColumns;
 import android.text.Editable;
 import android.text.InputType;
-import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -35,7 +34,6 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
-import android.widget.PopupMenu;
 import android.widget.TextView;
 
 import androidx.recyclerview.widget.ItemTouchHelper;
@@ -62,7 +60,7 @@ public class MainActivity extends Activity {
     private LinearLayout root;
     private TextView[] tabs = new TextView[2];
     private View[] indicators = new View[2];
-    private TextView tapValue, tapHint, sequenceSummary, playbackStatus;
+    private TextView tapValue;
     private BeatMarks beatMarks;
     private RecyclerView list;
     private CardAdapter adapter;
@@ -132,21 +130,19 @@ public class MainActivity extends Activity {
         int barHeight = compact() ? 48 : 56;
         LinearLayout bar = row(); bar.setPadding(dp(20), 0, dp(12), 0); bar.setBackgroundColor(0xFFFAFAFA);
         bar.addView(label("ezBPM", 21, FG), lp(0, barHeight, 1));
-        TextView demo = label("UI DEMO", 11, MUTED); demo.setLetterSpacing(.12f);
-        bar.addView(demo, lp(-2, barHeight));
         root.addView(bar, lp(-1, barHeight));
         LinearLayout tabBar = row(); tabBar.setBackgroundColor(WHITE); tabBar.setElevation(dp(2));
         for (int i = 0; i < 2; i++) {
             final int index = i;
             LinearLayout cell = column(); cell.setBackgroundResource(selectable());
-            tabs[i] = label(i == 0 ? "点击测速" : "鼓机", 19, MUTED);
+            tabs[i] = label(i == 0 ? "点击测速" : "鼓机", 14, MUTED);
             tabs[i].setGravity(Gravity.CENTER); tabs[i].setTypeface(Typeface.create("sans-serif-medium", 0));
             cell.addView(tabs[i], lp(-1, 0, 1));
             indicators[i] = new View(this); cell.addView(indicators[i], lp(-1, 3));
             cell.setOnClickListener(v -> { if (drumPage != (index == 1)) { clearInput(); drumPage = index == 1; renderPage(); } });
-            tabBar.addView(cell, lp(0, barHeight, 1));
+            tabBar.addView(cell, lp(0, 48, 1));
         }
-        root.addView(tabBar, lp(-1, barHeight));
+        root.addView(tabBar, lp(-1, 48));
         pageHost = new FrameLayout(this); root.addView(pageHost, lp(-1, 0, 1));
         setContentView(root); root.requestFocus(); renderPage();
     }
@@ -174,13 +170,10 @@ public class MainActivity extends Activity {
         tapValue.setAutoSizeTextTypeUniformWithConfiguration(32, 88, 1, TypedValue.COMPLEX_UNIT_SP);
         center.addView(tapValue, lp(-1, compact() ? 80 : 116));
         beatMarks = new BeatMarks(this); center.addView(beatMarks, lp(192, compact() ? 0 : 36));
-        tapHint = label("跟随节奏，点击任意空白处", 14, MUTED); tapHint.setGravity(Gravity.CENTER);
-        center.addView(tapHint, lp(-1, compact() ? 24 : 40));
         FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(-1, -1);
         cp.setMargins(dp(24), 0, dp(24), dp(compact() ? 88 : 132)); tapSurface.addView(center, cp);
         tapSurface.setOnClickListener(v -> {
             taps++; beatMarks.invalidate();
-            tapHint.setText("已点击 " + taps + " 次 · 测速算法待接入");
             v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
         });
 
@@ -191,7 +184,7 @@ public class MainActivity extends Activity {
         first.addView(mode, lp(0, 48, 1));
         Button reset = textButton("重置"); first.addView(reset, lp(80, 48)); dock.addView(first);
         mode.setOnClickListener(v -> { swing = !swing; mode.setText(swing ? "Swing" : "Normal"); swap(mode); });
-        reset.setOnClickListener(v -> { taps = 0; setTapResult(null); tapHint.setText("跟随节奏，点击任意空白处"); beatMarks.invalidate(); });
+        reset.setOnClickListener(v -> { taps = 0; setTapResult(null); beatMarks.invalidate(); });
         LinearLayout scale = row();
         Button half = textButton("× 0.5"), twice = textButton("× 2");
         if (compact()) { first.addView(half, lp(0, 48, 1)); first.addView(twice, lp(0, 48, 1)); }
@@ -244,21 +237,16 @@ public class MainActivity extends Activity {
         controls.addView(renderButton, lp(0, 48, 1));
         playButton = button(playing ? "暂停" : "Play loop", true); playIcon(playButton);
         controls.addView(playButton, lp(0, 48, 1)); transport.addView(controls);
-        playbackStatus = label("", 12, MUTED); playbackStatus.setPadding(dp(4), dp(2), 0, 0);
-        transport.addView(playbackStatus, lp(-1, 26)); strip.addView(transport, compact() ? lp(0, -2, 1) : lp(-1, -2));
+        strip.addView(transport, compact() ? lp(0, -2, 1) : lp(-1, -2));
         renderButton.setOnClickListener(v -> {
             if (playing) return;
             locked = !locked; renderButton.setText(locked ? "锁定" : "热渲染"); swap(renderButton); updatePlayback();
         });
         playButton.setOnClickListener(v -> { clearInput(); playing = !playing; updatePlayback(); adapter.notifyDataSetChanged(); });
 
-        LinearLayout listHeader = row(); listHeader.setPadding(dp(20), dp(8), dp(20), 0);
-        sequenceSummary = label("", 13, MUTED); listHeader.addView(sequenceSummary, lp(0, 34, 1));
-        TextView gestureHint = label("拖动排序 · 左右滑动删除", 11, MUTED); listHeader.addView(gestureHint, lp(-2, 34));
-        body.addView(listHeader);
         FrameLayout editor = new FrameLayout(this); body.addView(editor, lp(-1, 0, 1));
         list = new RecyclerView(this); list.setLayoutManager(new LinearLayoutManager(this));
-        list.setClipToPadding(false); list.setPadding(dp(16), dp(4), dp(16), dp(88));
+        list.setClipToPadding(false); list.setPadding(dp(12), dp(12), dp(12), dp(88));
         adapter = new CardAdapter(); list.setAdapter(adapter);
         editor.addView(list, new FrameLayout.LayoutParams(-1, -1));
         touchHelper = new ItemTouchHelper(new ItemTouchHelper.SimpleCallback(ItemTouchHelper.UP | ItemTouchHelper.DOWN, ItemTouchHelper.LEFT | ItemTouchHelper.RIGHT) {
@@ -278,7 +266,7 @@ public class MainActivity extends Activity {
             @Override public void onSwiped(RecyclerView.ViewHolder h, int direction) {
                 int p = h.getBindingAdapterPosition(); if (p < 0) return;
                 if (!editable()) { adapter.notifyItemChanged(p); return; }
-                cards.remove(p); adapter.notifyItemRemoved(p); updateSummary();
+                cards.remove(p); adapter.notifyItemRemoved(p);
             }
             @Override public void onSelectedChanged(RecyclerView.ViewHolder h, int state) {
                 if (h != null && state != ItemTouchHelper.ACTION_STATE_IDLE) { clearInput(); h.itemView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); }
@@ -293,7 +281,7 @@ public class MainActivity extends Activity {
         addButton.setElevation(dp(6)); addButton.setOnClickListener(v -> showAdd());
         FrameLayout.LayoutParams fab = new FrameLayout.LayoutParams(dp(56), dp(56), Gravity.BOTTOM | Gravity.END);
         fab.setMargins(0, 0, dp(20), dp(20)); editor.addView(addButton, fab);
-        updateSummary(); updatePlayback();
+        updatePlayback();
     }
 
     private boolean editable() { return !(locked && playing); }
@@ -302,112 +290,142 @@ public class MainActivity extends Activity {
         renderButton.setEnabled(!playing);
         for (Button sample : sampleButtons) sample.setEnabled(editable());
         addButton.setEnabled(editable()); addButton.setAlpha(editable() ? 1f : .4f);
-        playbackStatus.setText(playing ? (locked ? "播放状态演示 · 暂停后可编辑" : "播放状态演示 · 可随时编辑") : "交互演示 · 不输出声音");
     }
-    private void updateSummary() { if (sequenceSummary != null) sequenceSummary.setText("卡片序列  /  " + cards.size()); }
 
     private class CardHolder extends RecyclerView.ViewHolder {
+        final FrameLayout card;
         final LinearLayout content;
-        CardHolder(LinearLayout view) { super(view); content = view; }
+        final TextView watermark;
+        final ImageButton drag;
+        CardHolder(FrameLayout card, LinearLayout content, TextView watermark, ImageButton drag) {
+            super(card); this.card = card; this.content = content; this.watermark = watermark; this.drag = drag;
+        }
     }
     private class CardAdapter extends RecyclerView.Adapter<CardHolder> {
         CardAdapter() { setHasStableIds(true); }
         @Override public long getItemId(int p) { return cards.get(p).id; }
         @Override public int getItemCount() { return cards.size(); }
         @Override public CardHolder onCreateViewHolder(ViewGroup parent, int type) {
-            LinearLayout card = column(); card.setPadding(dp(12), dp(4), dp(12), dp(8));
+            FrameLayout card = new FrameLayout(MainActivity.this);
             card.setBackground(shape(WHITE, 4)); card.setElevation(dp(1));
-            RecyclerView.LayoutParams p = new RecyclerView.LayoutParams(-1, -2); p.bottomMargin = dp(10);
-            card.setLayoutParams(p); return new CardHolder(card);
+            card.setClipToOutline(true);
+            RecyclerView.LayoutParams p = new RecyclerView.LayoutParams(-1, -2); p.bottomMargin = dp(12);
+            card.setLayoutParams(p);
+
+            // Decorative type is behind the controls and excluded from accessibility reading.
+            TextView watermark = label("", 64, 0xFFEEEEEE);
+            watermark.setTypeface(Typeface.create("sans-serif-black", 0));
+            watermark.setLetterSpacing(-.04f); watermark.setIncludeFontPadding(false);
+            watermark.setGravity(Gravity.BOTTOM | Gravity.START);
+            watermark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            FrameLayout.LayoutParams wp = new FrameLayout.LayoutParams(-1, dp(82), Gravity.BOTTOM);
+            wp.setMargins(dp(48), 0, dp(8), dp(3)); card.addView(watermark, wp);
+
+            ImageButton drag = new ImageButton(MainActivity.this);
+            drag.setImageResource(R.drawable.ic_drag); drag.setImageTintList(ColorStateList.valueOf(0xFFBBBBBB));
+            drag.setBackgroundResource(selectable()); drag.setPadding(dp(10), 0, dp(10), 0);
+            FrameLayout.LayoutParams gp = new FrameLayout.LayoutParams(dp(40), -1, Gravity.START);
+            card.addView(drag, gp);
+
+            LinearLayout content = column();
+            FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(-1, -2);
+            cp.setMargins(dp(48), dp(8), dp(10), dp(8)); card.addView(content, cp);
+            return new CardHolder(card, content, watermark, drag);
         }
         @Override public void onBindViewHolder(CardHolder h, int p) {
             h.content.removeAllViews(); CardItem item = cards.get(p);
-            LinearLayout header = row();
-            LinearLayout dragZone = row();
-            ImageButton grip = new ImageButton(MainActivity.this); grip.setImageResource(R.drawable.ic_drag);
-            grip.setImageTintList(ColorStateList.valueOf(MUTED)); grip.setBackgroundColor(Color.TRANSPARENT);
-            grip.setClickable(false); grip.setFocusable(false); grip.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            dragZone.addView(grip, lp(28, 48));
-            TextView type = label(item.play ? "PLAY" : "WAIT", 15, item.play ? BLUE : FG);
-            type.setTypeface(Typeface.create("sans-serif-medium", 0)); type.setLetterSpacing(.06f);
-            dragZone.addView(type, lp(0, 48, 1)); header.addView(dragZone, lp(0, 48, 1));
-            dragZone.setContentDescription((item.play ? "PLAY" : "WAIT") + "，拖动排序或左右滑动删除");
-            final float[] down = new float[2];
-            dragZone.setOnTouchListener((v, e) -> {
-                if (!editable()) return false;
-                if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
-                    down[0] = e.getRawX(); down[1] = e.getRawY();
-                    list.requestDisallowInterceptTouchEvent(true);
-                    return true;
-                }
-                if (e.getActionMasked() == MotionEvent.ACTION_MOVE) {
-                    float dx = e.getRawX() - down[0], dy = e.getRawY() - down[1];
-                    int slop = android.view.ViewConfiguration.get(MainActivity.this).getScaledTouchSlop();
-                    if (Math.max(Math.abs(dx), Math.abs(dy)) > slop) {
-                        clearInput();
-                        list.requestDisallowInterceptTouchEvent(false);
-                        if (Math.abs(dx) > Math.abs(dy)) touchHelper.startSwipe(h);
-                        else touchHelper.startDrag(h);
-                    }
-                    return true;
-                }
-                if (e.getActionMasked() == MotionEvent.ACTION_UP || e.getActionMasked() == MotionEvent.ACTION_CANCEL) {
-                    list.requestDisallowInterceptTouchEvent(false);
-                    if (e.getActionMasked() == MotionEvent.ACTION_UP) v.performClick();
-                    return true;
-                }
-                return false;
-            });
-            // Accessibility services can reorder/delete without touch gestures.
-            dragZone.setOnClickListener(v -> cardActions(h));
-            dragZone.setOnLongClickListener(v -> { cardActions(h); return true; });
-            if (item.play) {
-                Button mode = textButton(item.block ? "BLOCK" : "AWAIT"); swap(mode);
-                header.addView(mode, lp(116, 48));
-                mode.setOnClickListener(v -> { if (!editable()) return; item.block = !item.block; mode.setText(item.block ? "BLOCK" : "AWAIT"); swap(mode); });
-            }
-            h.content.addView(header);
-            divider(h.content);
+            h.watermark.setText(item.play ? "PLAY" : "WAIT");
+            h.drag.setContentDescription((item.play ? "PLAY" : "WAIT") + "，卡片 " + item.id);
+            installDrag(h);
             if (item.play) buildPlay(h.content, item); else buildWait(h.content, item);
-            enableTree(h.content, editable());
-            h.content.setAlpha(editable() ? 1f : .55f);
+            enableTree(h.card, editable()); h.card.setAlpha(editable() ? 1f : .55f);
         }
     }
 
-    private void buildPlay(LinearLayout card, CardItem item) {
-        LinearLayout r = row();
-        TextView caption = label("音色", 13, MUTED); r.addView(caption, lp(44, 52));
-        Button select = textButton((item.sample + 1) + "   " + samples[item.sample]);
-        select.setGravity(Gravity.START | Gravity.CENTER_VERTICAL); select.setSingleLine(true); select.setEllipsize(TextUtils.TruncateAt.END);
-        r.addView(select, lp(0, 52, 1)); card.addView(r);
-        select.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, icon(R.drawable.ic_expand, BLUE), null);
-        select.setOnClickListener(v -> {
-            PopupMenu menu = new PopupMenu(this, select);
-            for (int i = 0; i < 8; i++) menu.getMenu().add(0, i, i, (i + 1) + "  " + samples[i]);
-            menu.setOnMenuItemClickListener(choice -> {
-                if (!editable()) return true;
-                item.sample = choice.getItemId(); select.setText((item.sample + 1) + "   " + samples[item.sample]); return true;
-            }); menu.show();
+    private void installDrag(CardHolder h) {
+        final float[] down = new float[2];
+        h.drag.setOnTouchListener((v, e) -> {
+            if (!editable()) return false;
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                down[0] = e.getRawX(); down[1] = e.getRawY();
+                list.requestDisallowInterceptTouchEvent(true); return true;
+            }
+            if (e.getActionMasked() == MotionEvent.ACTION_MOVE) {
+                float dx = e.getRawX() - down[0], dy = e.getRawY() - down[1];
+                int slop = android.view.ViewConfiguration.get(MainActivity.this).getScaledTouchSlop();
+                if (Math.max(Math.abs(dx), Math.abs(dy)) > slop) {
+                    clearInput(); list.requestDisallowInterceptTouchEvent(false);
+                    if (Math.abs(dx) > Math.abs(dy)) touchHelper.startSwipe(h);
+                    else touchHelper.startDrag(h);
+                }
+                return true;
+            }
+            if (e.getActionMasked() == MotionEvent.ACTION_UP || e.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+                list.requestDisallowInterceptTouchEvent(false);
+                if (e.getActionMasked() == MotionEvent.ACTION_UP) v.performClick(); return true;
+            }
+            return false;
         });
+        h.drag.setOnClickListener(v -> cardActions(h));
+        h.drag.setOnLongClickListener(v -> { cardActions(h); return true; });
+    }
+
+    private void buildPlay(LinearLayout card, CardItem item) {
+        LinearLayout samplesRow = row();
+        ArrayList<Button> choices = new ArrayList<>();
+        ArrayList<View> marks = new ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            final int sample = i;
+            LinearLayout cell = column();
+            Button b = textButton(String.valueOf(i + 1)); b.setTextSize(16); b.setPadding(0, 0, 0, 0);
+            b.setContentDescription("选择音色 " + (i + 1) + "，" + samples[i]);
+            cell.addView(b, lp(-1, 46));
+            View mark = new View(this); cell.addView(mark, lp(-1, 2));
+            choices.add(b); marks.add(mark); samplesRow.addView(cell, lp(0, 48, 1));
+            b.setOnClickListener(v -> {
+                if (!editable()) return;
+                item.sample = sample; updateSampleSelection(item, choices, marks);
+            });
+        }
+        updateSampleSelection(item, choices, marks); card.addView(samplesRow);
+        LinearLayout bottom = row(); bottom.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        Button mode = textButton(item.block ? "BLOCK" : "AWAIT"); swap(mode);
+        bottom.addView(mode, lp(112, 48)); card.addView(bottom, lp(-1, 56));
+        mode.setOnClickListener(v -> {
+            if (!editable()) return;
+            item.block = !item.block; mode.setText(item.block ? "BLOCK" : "AWAIT"); swap(mode);
+        });
+    }
+    private void updateSampleSelection(CardItem item, ArrayList<Button> choices, ArrayList<View> marks) {
+        for (int i = 0; i < choices.size(); i++) {
+            boolean selected = item.sample == i;
+            choices.get(i).setTextColor(selected ? BLUE : MUTED);
+            choices.get(i).setTypeface(Typeface.create(selected ? "sans-serif-medium" : "sans-serif", 0));
+            choices.get(i).setSelected(selected);
+            marks.get(i).setBackgroundColor(selected ? ACCENT : Color.TRANSPARENT);
+        }
     }
 
     private void buildWait(LinearLayout card, CardItem item) {
-        LinearLayout r = row(); r.setPadding(0, dp(4), 0, 0);
-        EditText value = input(item.value, "速度或毫秒值"); value.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        r.addView(value, lp(0, 48, 1.35f));
-        Button unit = textButton(item.unit); unit.setPadding(dp(4), 0, dp(4), 0); swap(unit);
-        r.addView(unit, lp(82, 48));
-        TextView multiply = label("×", 15, MUTED); multiply.setGravity(Gravity.CENTER); r.addView(multiply, lp(24, 48));
+        LinearLayout r = row(); r.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        EditText value = input(item.value, "速度或毫秒值"); value.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        r.addView(value, lp(0, 48, 1));
+        Button unit = textButton(item.unit); unit.setPadding(dp(8), 0, dp(4), 0); swap(unit);
+        r.addView(unit, lp(84, 48)); card.addView(r);
+        LinearLayout fraction = row(); fraction.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         EditText numerator = input(item.numerator, "分子"), denominator = input(item.denominator, "分母");
-        r.addView(numerator, lp(0, 48, .8f));
-        TextView slash = label("/", 18, MUTED); slash.setGravity(Gravity.CENTER); r.addView(slash, lp(18, 48));
-        r.addView(denominator, lp(0, 48, .8f)); card.addView(r);
+        fraction.addView(numerator, lp(54, 44));
+        TextView slash = label("/", 18, MUTED); slash.setGravity(Gravity.CENTER); fraction.addView(slash, lp(18, 44));
+        fraction.addView(denominator, lp(54, 44)); card.addView(fraction, lp(-1, 44));
         TextView result = label("", 13, MUTED); result.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        card.addView(result, lp(-1, 30)); waitResult(item, result);
+        card.addView(result, lp(-1, 28)); waitResult(item, result);
         watch(value, s -> { item.value = s; waitResult(item, result); });
         watch(numerator, s -> { item.numerator = s; waitResult(item, result); });
         watch(denominator, s -> { item.denominator = s; waitResult(item, result); });
-        unit.setOnClickListener(v -> { if (!editable()) return; item.unit = item.unit.equals("BPM") ? "ms" : "BPM"; unit.setText(item.unit); swap(unit); waitResult(item, result); });
+        unit.setOnClickListener(v -> {
+            if (!editable()) return;
+            item.unit = item.unit.equals("BPM") ? "ms" : "BPM"; unit.setText(item.unit); swap(unit); waitResult(item, result);
+        });
     }
 
     private void waitResult(CardItem item, TextView output) {
@@ -426,17 +444,17 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this).setTitle(cards.get(p).play ? "PLAY" : "WAIT")
                 .setItems(new String[]{"上移", "下移", "删除"}, (d, action) -> {
                     int current = h.getBindingAdapterPosition(); if (current < 0 || !editable()) return;
-                    if (action == 2) { cards.remove(current); adapter.notifyItemRemoved(current); updateSummary(); }
+                    if (action == 2) { cards.remove(current); adapter.notifyItemRemoved(current); }
                     else { int target = current + (action == 0 ? -1 : 1); if (target >= 0 && target < cards.size()) { Collections.swap(cards, current, target); adapter.notifyItemMoved(current, target); } }
                 }).show();
     }
     private void showAdd() {
         if (!editable()) return;
-        new AlertDialog.Builder(this).setTitle("添加到序列末尾")
-                .setItems(new String[]{"PLAY · 播放音色", "WAIT · 等待"}, (d, which) -> {
+        new AlertDialog.Builder(this).setTitle("添加")
+                .setItems(new String[]{"PLAY", "WAIT"}, (d, which) -> {
                     if (!editable()) return;
                     cards.add(new CardItem(nextId++, which == 0)); adapter.notifyItemInserted(cards.size() - 1);
-                    updateSummary(); list.smoothScrollToPosition(cards.size() - 1);
+                    list.smoothScrollToPosition(cards.size() - 1);
                 }).show();
     }
     private void chooseSampleFile(int sample) {

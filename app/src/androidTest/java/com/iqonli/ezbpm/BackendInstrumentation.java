@@ -44,11 +44,24 @@ public final class BackendInstrumentation extends Instrumentation {
     private boolean uiBoolean(MainActivity activity,String name) {
         AtomicBoolean result=new AtomicBoolean();runOnMainSync(()->result.set((Boolean)field(activity,name)));return result.get();
     }
+    private void tapTempoThroughRealTouch(MainActivity activity) throws Exception {
+        final int[] point=new int[2];
+        runOnMainSync(()->{android.view.View value=(android.view.View)field(activity,"tapValue");value.getLocationOnScreen(point);point[0]+=value.getWidth()/2;point[1]+=value.getHeight()/2;});
+        for(int i=0;i<3;i++){
+            long time=android.os.SystemClock.uptimeMillis();
+            android.view.MotionEvent down=android.view.MotionEvent.obtain(time,time,android.view.MotionEvent.ACTION_DOWN,point[0],point[1],0);
+            android.view.MotionEvent up=android.view.MotionEvent.obtain(time,time+1,android.view.MotionEvent.ACTION_UP,point[0],point[1],0);
+            sendPointerSync(down);sendPointerSync(up);down.recycle();up.recycle();if(i<2)Thread.sleep(500);
+        }
+        runOnMainSync(()->{Double bpm=(Double)field(activity,"stableBpm");check(bpm!=null&&bpm>=100&&bpm<=130,"TAP touch tempo: "+bpm);});
+        Thread.sleep(3200);runOnMainSync(()->check(field(activity,"stableBpm")==null,"idle TAP did not clear"));
+    }
     private void restoredSamplesCannotRestartPausedPlayback() throws Exception {
         android.content.Intent intent=new android.content.Intent(getTargetContext(),MainActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
         MainActivity activity=(MainActivity)startActivitySync(intent);
         try{
             await(()->{AtomicBoolean ready=new AtomicBoolean();runOnMainSync(()->ready.set((Integer)field(activity,"sampleJobs")==0));return ready.get();});
+            tapTempoThroughRealTouch(activity);
             runOnMainSync(()->{
                 set(activity,"startPending",true);set(activity,"waitingForSamples",true);
                 invoke(activity,"scheduleHotRender"); // previously left a delayed start behind
@@ -99,7 +112,7 @@ public final class BackendInstrumentation extends Instrumentation {
             }finally{engine.release();await(()->closed.get()==1);}
             check(error.get()==null,"AudioTrack failure: "+error.get());
             restoredSamplesCannotRestartPausedPlayback();
-            result.putString("stream","BACKEND_NATIVE_OK: WAV decoding 16/44.1/48 kHz, corrupt input, cache, real AudioTrack play/pause/flush/resume/update/release, Activity sample-restore/pause race\n");
+            result.putString("stream","BACKEND_NATIVE_OK: WAV decoding 16/44.1/48 kHz, corrupt input, cache, real AudioTrack play/pause/flush/resume/update/release, Activity sample-restore/pause race, real-touch TAP and idle expiry\n");
             finish(Activity.RESULT_OK,result);
         }catch(Throwable failure){
             StringWriter trace=new StringWriter();failure.printStackTrace(new PrintWriter(trace));result.putString("stream",trace.toString());finish(Activity.RESULT_CANCELED,result);

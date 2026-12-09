@@ -91,22 +91,8 @@ time.sleep(2)
 assert find_text("TAP") is not None
 screenshot("01-tap")
 
-# Normal TAP: three evenly spaced taps should establish a stable reading.
-tap_x, tap_y = bounds(find_desc("点击测速区域"))
-# Query accessibility once; repeated dumps take seconds and corrupt a tempo measurement.
-adb("shell", f"input tap {tap_x} {tap_y}\nsleep 0.5\ninput tap {tap_x} {tap_y}\nsleep 0.5\ninput tap {tap_x} {tap_y}")
-tap_value = nodes()
-readings = []
-for node in tap_value:
-    raw = node.get("text", "")
-    try:
-        readings.append(float(raw))
-    except ValueError:
-        pass
-if not any(80.0 <= value <= 150.0 for value in readings):
-    raise AssertionError(f"Normal TAP did not produce a plausible BPM: {readings}")
-screenshot("02-tap-result")
-
+# Timed TAP input and idle expiry are checked by BackendInstrumentation.
+# UIAutomator waits for accessibility idle; its dump can outlast the 3s tempo expiry.
 tap_text("Reset")
 wait_text("TAP")
 tap_text("Normal")
@@ -117,7 +103,13 @@ wait_text("Normal")
 # Drum page: validate the initial 1/3 and 2/3 waits.
 tap_text("鼓机")
 wait_text("= 181.62 ms")
-wait_text("= 363.24 ms")
+# The last card can be virtualized below a small emulator viewport.
+if find_text("= 363.24 ms") is None:
+    adb("shell", "input", "swipe", "540", "1600", "540", "1000", "300")
+    time.sleep(.4)
+    wait_text("= 363.24 ms")
+    tap_text("点击测速")
+    tap_text("鼓机")
 for sample in "12345678":
     if find_text(sample) is None:
         raise AssertionError(f"Missing sample slot {sample}")

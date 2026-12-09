@@ -843,6 +843,8 @@ public class MainActivity extends Activity {
     private void samplesSettled() {
         if (sampleJobs == 0 && waitingForSamples) {
             waitingForSamples = false;
+            if (hotRenderTask != null) mainHandler.removeCallbacks(hotRenderTask);
+            hotRenderTask = null;
             renderLoopAsync(startPending);
         }
     }
@@ -985,6 +987,12 @@ public class MainActivity extends Activity {
     private void toggleLoopPlayback() {
         if (loopPlayer == null) return;
         if (playing) {
+            if (hotRenderTask != null || hotRenderInFlight || startPending) renderPlanInvalid = true;
+            if (hotRenderTask != null) mainHandler.removeCallbacks(hotRenderTask);
+            hotRenderTask = null;
+            renderGeneration.incrementAndGet();
+            if (renderFuture != null) renderFuture.cancel(true);
+            startPending = false; hotRenderInFlight = false; waitingForSamples = false;
             loopPlayer.pause();
             playing = false;
             updatePlayback();

@@ -29,6 +29,37 @@ public final class BackendInstrumentation extends Instrumentation {
         for(int i=0;i<frames;i++)for(int c=0;c<channels;c++)b.putShort((short)(12000*Math.sin(i*2*Math.PI*1000/rate)));
         try(FileOutputStream out=new FileOutputStream(file)){out.write(b.array());}return file;
     }
+    private Object field(MainActivity activity,String name) {
+        try{java.lang.reflect.Field f=MainActivity.class.getDeclaredField(name);f.setAccessible(true);return f.get(activity);}
+        catch(ReflectiveOperationException error){throw new IllegalStateException(error);}
+    }
+    private void set(MainActivity activity,String name,Object value) {
+        try{java.lang.reflect.Field f=MainActivity.class.getDeclaredField(name);f.setAccessible(true);f.set(activity,value);}
+        catch(ReflectiveOperationException error){throw new IllegalStateException(error);}
+    }
+    private void invoke(MainActivity activity,String name) {
+        try{java.lang.reflect.Method m=MainActivity.class.getDeclaredMethod(name);m.setAccessible(true);m.invoke(activity);}
+        catch(ReflectiveOperationException error){throw new IllegalStateException(error);}
+    }
+    private boolean uiBoolean(MainActivity activity,String name) {
+        AtomicBoolean result=new AtomicBoolean();runOnMainSync(()->result.set((Boolean)field(activity,name)));return result.get();
+    }
+    private void restoredSamplesCannotRestartPausedPlayback() throws Exception {
+        android.content.Intent intent=new android.content.Intent(getTargetContext(),MainActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+        MainActivity activity=(MainActivity)startActivitySync(intent);
+        try{
+            await(()->{AtomicBoolean ready=new AtomicBoolean();runOnMainSync(()->ready.set((Integer)field(activity,"sampleJobs")==0));return ready.get();});
+            runOnMainSync(()->{
+                set(activity,"startPending",true);set(activity,"waitingForSamples",true);
+                invoke(activity,"scheduleHotRender"); // previously left a delayed start behind
+                invoke(activity,"samplesSettled");
+                check(field(activity,"hotRenderTask")==null,"stale delayed start after sample restore");
+            });
+            await(()->uiBoolean(activity,"playing"));
+            runOnMainSync(()->invoke(activity,"toggleLoopPlayback"));
+            Thread.sleep(400);check(!uiBoolean(activity,"playing"),"sample completion resumed paused playback");
+        }finally{runOnMainSync(activity::finish);waitForIdleSync();}
+    }
     @Override public void onStart() {
         Bundle result=new Bundle();
         try {
@@ -67,7 +98,8 @@ public final class BackendInstrumentation extends Instrumentation {
                 engine.updateLoop(loop);Thread.sleep(150);check(flushed.get()==1,"running update unexpectedly flushed");
             }finally{engine.release();await(()->closed.get()==1);}
             check(error.get()==null,"AudioTrack failure: "+error.get());
-            result.putString("stream","BACKEND_NATIVE_OK: WAV decoding 16/44.1/48 kHz, corrupt input, cache, real AudioTrack play/pause/flush/resume/update/release\n");
+            restoredSamplesCannotRestartPausedPlayback();
+            result.putString("stream","BACKEND_NATIVE_OK: WAV decoding 16/44.1/48 kHz, corrupt input, cache, real AudioTrack play/pause/flush/resume/update/release, Activity sample-restore/pause race\n");
             finish(Activity.RESULT_OK,result);
         }catch(Throwable failure){
             StringWriter trace=new StringWriter();failure.printStackTrace(new PrintWriter(trace));result.putString("stream",trace.toString());finish(Activity.RESULT_CANCELED,result);

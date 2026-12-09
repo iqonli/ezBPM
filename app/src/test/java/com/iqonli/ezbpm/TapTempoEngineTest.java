@@ -52,6 +52,18 @@ public class TapTempoEngineTest {
         assertEquals(120.0, result.bpm, 0.001);
     }
 
+    @Test public void idleExpiryClearsTheDisplayedTempoWithoutAnotherTap() {
+        TapTempoEngine engine = new TapTempoEngine();
+        engine.tap(0);
+        engine.tap(500);
+        engine.tap(1000);
+        assertTrue(engine.tap(1500).isStable());
+        assertFalse(engine.expireIfIdle(4500)); // exactly 3000 ms is not expired
+        assertTrue(engine.expireIfIdle(4501));
+        assertFalse(Double.isFinite(engine.getBpm()));
+        assertEquals(Long.MIN_VALUE, engine.getLastTapTimestampMs());
+    }
+
     @Test public void idleAndModeSwitchResetSampling() {
         TapTempoEngine engine = new TapTempoEngine();
         engine.tap(0);

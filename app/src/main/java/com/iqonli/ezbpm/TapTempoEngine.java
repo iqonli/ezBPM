@@ -67,6 +67,19 @@ public final class TapTempoEngine {
         clearMeasurements();
     }
 
+    public synchronized boolean expireIfIdle(long timestampMs) {
+        if (lastTapMs != Long.MIN_VALUE && timestampMs > lastTapMs
+                && timestampMs - lastTapMs > IDLE_RESET_MS) {
+            reset();
+            return true;
+        }
+        return false;
+    }
+
+    public synchronized long getLastTapTimestampMs() {
+        return lastTapMs;
+    }
+
     public synchronized double getBpm() {
         return bpm;
     }

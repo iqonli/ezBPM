@@ -38,6 +38,7 @@ import android.widget.TextView;
 
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
+import androidx.recyclerview.widget.ItemTouchHelper;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -245,9 +246,7 @@ public class MainActivity extends Activity {
         list.setClipToPadding(false); list.setPadding(dp(12), dp(12), dp(12), dp(88));
         adapter = new CardAdapter(); list.setAdapter(adapter);
         editor.addView(list, new FrameLayout.LayoutParams(-1, -1));
-        androidx.recyclerview.widget.DefaultItemAnimator motion = new androidx.recyclerview.widget.DefaultItemAnimator();
-        motion.setSupportsChangeAnimations(false); motion.setMoveDuration(140);
-        list.setItemAnimator(motion);
+        installNativeSorting();
         addButton = new ImageButton(this); addButton.setImageResource(R.drawable.ic_add);
         addButton.setImageTintList(ColorStateList.valueOf(WHITE)); addButton.setContentDescription("在底部添加卡片");
         GradientDrawable circle = shape(ACCENT, 28);
@@ -316,163 +315,123 @@ public class MainActivity extends Activity {
         }
     }
 
-    private static final long NO_CARD = -1;
-    private long draggedId = NO_CARD;
-    private CardHolder pendingDrag;
-    private android.widget.ImageView ghost, fabGhost;
-    private LinearLayout dropPanel;
+    private static final long NO_CARD=-1;
+    private long draggedId=NO_CARD;
+    private ItemTouchHelper touchHelper;
     private View dragTargets;
-    private final Rect targetBounds = new Rect(), listBounds = new Rect();
-    private final int[] overlayOrigin = new int[2];
-    private float downX, downY, pointerX, pointerY, grabX, grabY;
-    private int direction, hoverAction;
-    private boolean returning;
+    private android.widget.ImageView ghost,fabGhost;
+    private LinearLayout dropPanel;
+    private float pointerX,pointerY;
+    private int releaseAction,hoverAction;
+    private final Rect targetBounds=new Rect();
+    private final int[] screenPosition=new int[2],overlayOrigin=new int[2];
     private FrameLayout overlay;
-    private long lastDragFrame;
-    private float scrollRemainder;
-    private final int[] screenPosition = new int[2];
 
+    private void installNativeSorting() {
+        touchHelper=new ItemTouchHelper(new ItemTouchHelper.SimpleCallback(ItemTouchHelper.UP|ItemTouchHelper.DOWN,0) {
+            @Override public boolean isLongPressDragEnabled(){return false;}
+            @Override public boolean isItemViewSwipeEnabled(){return false;}
+            @Override public int getMovementFlags(RecyclerView r,RecyclerView.ViewHolder h){return editable()?super.getMovementFlags(r,h):0;}
+            @Override public boolean onMove(RecyclerView r,RecyclerView.ViewHolder source,RecyclerView.ViewHolder target) {
+                if(!editable()||hoverAction!=0)return false;
+                int a=source.getBindingAdapterPosition(),b=target.getBindingAdapterPosition();
+                if(a<0||b<0)return false;
+                for(int i=a;i!=b;i+=a<b?1:-1)Collections.swap(cards,i,i+(a<b?1:-1));
+                adapter.notifyItemMoved(a,b);return true;
+            }
+            @Override public void onSwiped(RecyclerView.ViewHolder h,int direction){}
+            @Override public void onSelectedChanged(RecyclerView.ViewHolder h,int state) {
+                if(h!=null&&state==ItemTouchHelper.ACTION_STATE_DRAG) {
+                    clearInput();draggedId=h.getItemId();releaseAction=0;
+                    overlay=(FrameLayout)getWindow().getDecorView();overlay.getLocationOnScreen(overlayOrigin);
+                    ghost=snapshot(h.itemView,dp(24));fabGhost=snapshot(addButton,dp(40));
+                    addButton.setVisibility(View.INVISIBLE);h.itemView.setAlpha(0);
+                    h.itemView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                }
+                super.onSelectedChanged(h,state);
+            }
+            @Override public void onChildDraw(Canvas canvas,RecyclerView r,RecyclerView.ViewHolder h,float dx,float dy,int state,boolean active) {
+                super.onChildDraw(canvas,r,h,dx,dy,state,active);
+                if(h.getItemId()==draggedId&&ghost!=null) {
+                    h.itemView.getLocationOnScreen(screenPosition);overlay.getLocationOnScreen(overlayOrigin);
+                    ghost.setX(screenPosition[0]-overlayOrigin[0]);ghost.setY(screenPosition[1]-overlayOrigin[1]);
+                    if(active)updateDropPanel(dropAction());
+                }
+            }
+            @Override public int interpolateOutOfBoundsScroll(RecyclerView r,int size,int out,int total,long elapsed) {
+                return hoverAction!=0?0:super.interpolateOutOfBoundsScroll(r,size,out,total,elapsed);
+            }
+            @Override public void clearView(RecyclerView r,RecyclerView.ViewHolder holder) {
+                super.clearView(r,holder);holder.itemView.setAlpha(editable()?1f:.55f);
+                if(holder.getItemId()==draggedId)finishNativeDrag();
+            }
+        });
+        touchHelper.attachToRecyclerView(list);
+    }
     private void installDrag(CardHolder holder) {
-        holder.drag.setOnTouchListener((v, e) -> {
-            if(e.getActionMasked() != MotionEvent.ACTION_DOWN || !editable() || returning) return false;
-            pendingDrag = holder; downX = pointerX = e.getRawX(); downY = pointerY = e.getRawY();
-            list.getParent().requestDisallowInterceptTouchEvent(true);
-            return true;
+        holder.drag.setOnTouchListener((v,e)->{
+            if(e.getActionMasked()==MotionEvent.ACTION_DOWN&&editable()&&draggedId==NO_CARD) {
+                pointerX=e.getRawX();pointerY=e.getRawY();touchHelper.startDrag(holder);return true;
+            }
+            return false;
         });
     }
-    private int draggedPosition() {
-        for(int i=0;i<cards.size();i++) if(cards.get(i).id==draggedId) return i;
-        return -1;
-    }
-    private android.widget.ImageView snapshot(View view, float elevation) {
-        android.graphics.Bitmap bitmap = android.graphics.Bitmap.createBitmap(view.getWidth(), view.getHeight(), android.graphics.Bitmap.Config.ARGB_8888);
+    private android.widget.ImageView snapshot(View view,float elevation) {
+        android.graphics.Bitmap bitmap=android.graphics.Bitmap.createBitmap(view.getWidth(),view.getHeight(),android.graphics.Bitmap.Config.ARGB_8888);
         view.draw(new Canvas(bitmap));
-        android.widget.ImageView image = new android.widget.ImageView(this); image.setImageBitmap(bitmap);
-        int[] position = new int[2]; view.getLocationOnScreen(position);
-        overlay.addView(image, new FrameLayout.LayoutParams(view.getWidth(),view.getHeight()));
-        image.setX(position[0]-overlayOrigin[0]); image.setY(position[1]-overlayOrigin[1]); image.setElevation(elevation);
+        android.widget.ImageView image=new android.widget.ImageView(this);image.setImageBitmap(bitmap);
+        view.getLocationOnScreen(screenPosition);
+        overlay.addView(image,new FrameLayout.LayoutParams(view.getWidth(),view.getHeight()));
+        image.setX(screenPosition[0]-overlayOrigin[0]);image.setY(screenPosition[1]-overlayOrigin[1]);image.setElevation(elevation);
         return image;
     }
-    private void beginDrag() {
-        CardHolder holder=pendingDrag; pendingDrag=null;
-        int position=holder.getBindingAdapterPosition();
-        if(position<0 || holder.card.getWidth()==0 || holder.card.getHeight()==0) return;
-        clearInput(); list.stopScroll();
-        draggedId=cards.get(position).id;
-        overlay=(FrameLayout)getWindow().getDecorView(); overlay.getLocationOnScreen(overlayOrigin);
-        int[] location=new int[2]; holder.card.getLocationOnScreen(location);
-        grabX=downX-location[0]; grabY=downY-location[1];
-        ghost=snapshot(holder.card,dp(24)); holder.card.setAlpha(0);
-        fabGhost=snapshot(addButton,dp(40)); addButton.setVisibility(View.INVISIBLE);
-        holder.drag.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-        direction=0; hoverAction=0; lastDragFrame=android.os.SystemClock.uptimeMillis();scrollRemainder=0;list.postOnAnimation(dragFrame);
-    }
-    private final Runnable dragFrame = new Runnable() {
-        @Override public void run() {
-            if(draggedId==NO_CARD || returning || ghost==null) return;
-            long now=android.os.SystemClock.uptimeMillis();
-            float elapsed=Math.min(0.05f,(now-lastDragFrame)/1000f);lastDragFrame=now;
-            overlay.getLocationOnScreen(overlayOrigin);
-            ghost.setX(pointerX-grabX-overlayOrigin[0]); ghost.setY(pointerY-grabY-overlayOrigin[1]);
-            screenBounds(dragTargets,targetBounds); screenBounds(list,listBounds);
-            int action=targetBounds.contains((int)pointerX,(int)pointerY) ? (pointerX<targetBounds.centerX()?1:2) : 0;
-            updateDropPanel(action);
-            if(action==0 && pointerX>=listBounds.left && pointerX<=listBounds.right) {
-                float edge=dp(64), speed=0;
-                if(pointerY<listBounds.top+edge) speed=-Math.min(1,(listBounds.top+edge-pointerY)/edge);
-                else if(pointerY>listBounds.bottom-edge) speed=Math.min(1,(pointerY-listBounds.bottom+edge)/edge);
-                if(speed==0)scrollRemainder=0;
-                else scrollRemainder+=speed*dp(420)*elapsed;
-                int scroll=(int)scrollRemainder;scrollRemainder-=scroll;
-                if(scroll!=0) {list.scrollBy(0,scroll);direction=scroll<0?-1:1;}
-                reorderAtMidpoint();
-            }
-            hideDraggedSlot(); list.postOnAnimation(this);
-        }
-    };
-    private void hideDraggedSlot() {
-        for(int i=0;i<list.getChildCount();i++) {
-            RecyclerView.ViewHolder holder=list.getChildViewHolder(list.getChildAt(i));
-            holder.itemView.setAlpha(holder.getItemId()==draggedId?0f:(editable()?1f:.55f));
-        }
-    }
-    private void screenBounds(View view,Rect bounds) {
-        view.getLocationOnScreen(screenPosition);
-        bounds.set(screenPosition[0],screenPosition[1],screenPosition[0]+view.getWidth(),screenPosition[1]+view.getHeight());
-    }
-    private void reorderAtMidpoint() {
-        if(direction==0 || list.isComputingLayout() || list.hasPendingAdapterUpdates()) return;
-        int from=draggedPosition(), target=from;
-        if(from<0)return;
-        float centre=pointerY-grabY-listBounds.top+ghost.getHeight()/2f;
-        // Compute one insertion position per frame, even when the finger skips several cards.
-        for(int next=from+direction;next>=0&&next<cards.size();next+=direction) {
-            View neighbour=list.getLayoutManager().findViewByPosition(next);
-            if(neighbour==null)break;
-            float middle=(neighbour.getTop()+neighbour.getBottom())/2f;
-            if(direction>0?centre>middle+dp(8):centre<middle-dp(8))target=next;
-            else break;
-        }
-        if(target!=from){CardItem item=cards.remove(from);cards.add(target,item);adapter.notifyItemMoved(from,target);}
+    private int dropAction() {
+        dragTargets.getLocationOnScreen(screenPosition);
+        targetBounds.set(screenPosition[0],screenPosition[1],screenPosition[0]+dragTargets.getWidth(),screenPosition[1]+dragTargets.getHeight());
+        return targetBounds.contains((int)pointerX,(int)pointerY)?(pointerX<targetBounds.centerX()?1:2):0;
     }
     private void updateDropPanel(int action) {
-        if(action!=0 && dropPanel==null) {
+        if(action!=0&&dropPanel==null) {
             dropPanel=row();
-            for(int i=0;i<2;i++) {
-                android.widget.ImageView icon=new android.widget.ImageView(MainActivity.this);
-                icon.setImageResource(i==0?R.drawable.ic_delete:R.drawable.ic_copy);
-                icon.setImageTintList(ColorStateList.valueOf(WHITE));
-                icon.setBackgroundColor(i==0?0xFFD32F2F:BLUE);
-                icon.setPadding(dp(32),dp(16),dp(32),dp(16));dropPanel.addView(icon,lp(0,-1,1));
+            for(int i=0;i<2;i++){
+                android.widget.ImageView icon=new android.widget.ImageView(this);
+                icon.setImageResource(i==0?R.drawable.ic_delete:R.drawable.ic_copy);icon.setImageTintList(ColorStateList.valueOf(WHITE));
+                icon.setBackgroundColor(i==0?0xFFD32F2F:BLUE);icon.setPadding(dp(32),dp(16),dp(32),dp(16));
+                dropPanel.addView(icon,lp(0,-1,1));
             }
-            int[] host=new int[2];pageHost.getLocationOnScreen(host);
+            pageHost.getLocationOnScreen(screenPosition);
             FrameLayout.LayoutParams params=new FrameLayout.LayoutParams(targetBounds.width(),targetBounds.height(),Gravity.TOP|Gravity.START);
-            params.leftMargin=targetBounds.left-host[0];params.topMargin=targetBounds.top-host[1];
-            pageHost.addView(dropPanel,params);
+            params.leftMargin=targetBounds.left-screenPosition[0];params.topMargin=targetBounds.top-screenPosition[1];pageHost.addView(dropPanel,params);
         }
-        if(dropPanel!=null) {
-            dropPanel.setVisibility(action==0?View.GONE:View.VISIBLE);
-            for(int i=0;i<2;i++) dropPanel.getChildAt(i).setAlpha(action==i+1?1f:.75f);
-        }
-        if(action!=hoverAction && action!=0) ghost.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+        if(dropPanel!=null)dropPanel.setVisibility(action==0?View.GONE:View.VISIBLE);
         hoverAction=action;
     }
-    private void finishDrag(boolean cancelled) {
-        list.removeCallbacks(dragFrame); returning=true;
-        screenBounds(dragTargets,targetBounds);
-        final int action=cancelled?0:(targetBounds.contains((int)pointerX,(int)pointerY)?(pointerX<targetBounds.centerX()?1:2):0);
-        if(dropPanel!=null) dropPanel.setVisibility(View.GONE);
-        int index=draggedPosition();
-        View slot=index<0?null:list.getLayoutManager().findViewByPosition(index);
-        Runnable complete=()->{
-            int current=draggedPosition();
-            if(current>=0 && action==1) {cards.remove(current);adapter.notifyItemRemoved(current);}
-            else if(current>=0 && action==2) {
-                View anchor=list.getLayoutManager().findViewByPosition(current);
-                int top=anchor==null?0:anchor.getTop()-list.getPaddingTop();
-                CardItem copy=CardItem.restore(cards.get(current).save());copy.id=nextId++;
-                cards.add(copy);adapter.notifyItemInserted(cards.size()-1);
-                ((LinearLayoutManager)list.getLayoutManager()).scrollToPositionWithOffset(current,top);
+    private void finishNativeDrag() {
+        long id=draggedId;int action=releaseAction;
+        clearDragViews();
+        // Wait for ItemTouchHelper to finish its return and clear its selection before changing the dataset.
+        list.post(()->{
+            int position=-1;for(int i=0;i<cards.size();i++)if(cards.get(i).id==id){position=i;break;}
+            if(position<0)return;
+            if(action==1){cards.remove(position);adapter.notifyItemRemoved(position);}
+            else if(action==2){
+                View anchor=list.getLayoutManager().findViewByPosition(position);
+                int offset=anchor==null?0:anchor.getTop()-list.getPaddingTop();
+                CardItem copy=CardItem.restore(cards.get(position).save());copy.id=nextId++;cards.add(copy);adapter.notifyItemInserted(cards.size()-1);
+                ((LinearLayoutManager)list.getLayoutManager()).scrollToPositionWithOffset(position,offset);
             }
-            clearDragViews();
-        };
-        if(!cancelled && action!=1 && slot!=null) {
-            int[] position=new int[2];slot.getLocationOnScreen(position);
-            ghost.animate().x(position[0]-overlayOrigin[0]).y(position[1]-overlayOrigin[1]).setDuration(140).withEndAction(complete).start();
-        } else complete.run();
+        });
     }
     private void clearDragViews() {
-        list.removeCallbacks(dragFrame);
-        if(ghost!=null){ghost.animate().cancel();((ViewGroup)ghost.getParent()).removeView(ghost);ghost.setImageDrawable(null);}
+        if(ghost!=null){((ViewGroup)ghost.getParent()).removeView(ghost);ghost.setImageDrawable(null);}
         if(fabGhost!=null){((ViewGroup)fabGhost.getParent()).removeView(fabGhost);fabGhost.setImageDrawable(null);}
         if(dropPanel!=null)pageHost.removeView(dropPanel);
-        ghost=null;fabGhost=null;dropPanel=null;draggedId=NO_CARD;pendingDrag=null;returning=false;hoverAction=0;
-        addButton.setVisibility(View.VISIBLE);hideDraggedSlot();
-        list.getParent().requestDisallowInterceptTouchEvent(false);
+        ghost=null;fabGhost=null;dropPanel=null;draggedId=NO_CARD;hoverAction=0;releaseAction=0;
+        addButton.setVisibility(View.VISIBLE);
     }
-    @Override protected void onPause() {
-        if(ghost!=null)clearDragViews();
-        pendingDrag=null;super.onPause();
+    @Override protected void onPause(){
+        if(draggedId!=NO_CARD){releaseAction=0;touchHelper.attachToRecyclerView(null);clearDragViews();touchHelper.attachToRecyclerView(list);}
+        super.onPause();
     }
 
     private void buildPlay(LinearLayout card, CardItem item) {
@@ -637,33 +596,11 @@ public class MainActivity extends Activity {
         if (imm != null) imm.hideSoftInputFromWindow(v.getWindowToken(), 0);
     }
     @Override public boolean dispatchTouchEvent(MotionEvent e) {
-        if(returning) return true;
-        if(pendingDrag!=null || draggedId!=NO_CARD) {
-            int action=e.getActionMasked();
-            float delta=e.getRawY()-pointerY;
-            pointerX=e.getRawX();pointerY=e.getRawY();
-            if(action==MotionEvent.ACTION_POINTER_DOWN || action==MotionEvent.ACTION_CANCEL) {
-                if(ghost!=null) finishDrag(true);
-                pendingDrag=null;list.getParent().requestDisallowInterceptTouchEvent(false);return true;
-            }
-            if(action==MotionEvent.ACTION_MOVE) {
-                if(pendingDrag!=null && Math.hypot(pointerX-downX,pointerY-downY)>android.view.ViewConfiguration.get(this).getScaledTouchSlop()) {
-                    MotionEvent cancel=MotionEvent.obtain(e);cancel.setAction(MotionEvent.ACTION_CANCEL);super.dispatchTouchEvent(cancel);cancel.recycle();
-                    beginDrag();
-                }
-                if(Math.abs(delta)>1) direction=delta>0?1:-1;
-                if(ghost!=null){
-                    overlay.getLocationOnScreen(overlayOrigin);
-                    ghost.setX(pointerX-grabX-overlayOrigin[0]);ghost.setY(pointerY-grabY-overlayOrigin[1]);
-                }
-                return true;
-            }
-            if(action==MotionEvent.ACTION_UP) {
-                if(ghost!=null)finishDrag(false);
-                else {if(pendingDrag!=null)pendingDrag.drag.setPressed(false);pendingDrag=null;list.getParent().requestDisallowInterceptTouchEvent(false);}
-                return true;
-            }
-            return true;
+        pointerX=e.getRawX();pointerY=e.getRawY();
+        if(draggedId!=NO_CARD) {
+            if(e.getActionMasked()==MotionEvent.ACTION_MOVE)updateDropPanel(dropAction());
+            else if(e.getActionMasked()==MotionEvent.ACTION_UP){releaseAction=dropAction();updateDropPanel(0);}
+            else if(e.getActionMasked()==MotionEvent.ACTION_CANCEL){releaseAction=0;updateDropPanel(0);}
         }
         if (e.getActionMasked() == MotionEvent.ACTION_DOWN && getCurrentFocus() instanceof EditText) {
             Rect r = new Rect(); getCurrentFocus().getGlobalVisibleRect(r);

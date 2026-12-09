@@ -84,11 +84,13 @@ public class DrumLoopRendererTest {
                 new DrumLoopRenderer.Card(102L, false, 0, false, "ms", "20", "1", "1")
         ), bank(pcm));
         assertEquals(0f, loop.cardProgress(101L, 0), 0f);
-        assertEquals(0.5f, loop.cardProgress(101L, 240), 0.001f);
-        assertEquals(1f, loop.cardProgress(101L, 480), 0.001f);
+        assertEquals(0.25f, loop.cardProgress(101L, 240), 0.001f);
+        assertEquals(0.5f, loop.cardProgress(101L, 480), 0.001f);
+        assertEquals(0.75f, loop.cardProgress(101L, 720), 0.001f);
         assertEquals(0f, loop.cardProgress(102L, 0), 0f);
-        assertEquals(0.5f, loop.cardProgress(102L, 240), 0.001f);
-        assertEquals(1f, loop.cardProgress(102L, 480), 0.001f);
+        assertEquals(0.25f, loop.cardProgress(102L, 240), 0.001f);
+        assertEquals(0.5f, loop.cardProgress(102L, 480), 0.001f);
+        assertEquals(0.75f, loop.cardProgress(102L, 720), 0.001f);
         float[] levels = new float[8];
         loop.sampleRmsAt(0, levels);
         assertEquals(0.17f, levels[0], 0.001f);
@@ -119,9 +121,11 @@ public class DrumLoopRendererTest {
                 new DrumLoopRenderer.Card(301L,false,0,false,"ms","20","1","1"),
                 new DrumLoopRenderer.Card(302L,true,0,false,"BPM","120","1","1")
         ), samples);
-        assertEquals(0.5f, loop.cardProgress(301L,240), 0.001f);
-        assertEquals(0.5f, loop.cardProgress(302L,240), 0.001f);
-        assertEquals(1f, loop.cardProgress(302L,480), 0.001f);
+        assertEquals(0.25f, loop.cardProgress(301L,240), 0.001f);
+        assertEquals(0.25f, loop.cardProgress(302L,240), 0.001f);
+        assertEquals(0.5f, loop.cardProgress(301L,480), 0.001f);
+        assertEquals(0.5f, loop.cardProgress(302L,480), 0.001f);
+        assertEquals(0.75f, loop.cardProgress(302L,720), 0.001f);
     }
 
     @Test public void invalidPlansAreRejected() {

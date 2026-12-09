@@ -771,6 +771,7 @@ public class MainActivity extends Activity {
                     failure = error.getMessage() == null ? "无法读取已保存音色" : error.getMessage();
                 }
                 final PcmSample loaded = decoded;
+                final boolean loadFailed = failure != null;
                 mainHandler.post(() -> {
                     if (isFinishing() || isDestroyed() || token != sampleLoadGeneration[index]) return;
                     if (loaded != null) {
@@ -778,7 +779,7 @@ public class MainActivity extends Activity {
                         if (loaded.truncated) {
                             Toast.makeText(this, "音色 " + (index + 1) + " 已截取前 15 秒", Toast.LENGTH_SHORT).show();
                         }
-                    } else if (failure != null || (savedUri != null && !savedUri.isEmpty())) {
+                    } else if (loadFailed || (savedUri != null && !savedUri.isEmpty())) {
                         sampleUris[index] = null;
                         samples[index] = BuiltInSamples.NAMES[index];
                         pcmSamples[index] = BuiltInSamples.create(index);
@@ -908,6 +909,8 @@ public class MainActivity extends Activity {
             return;
         }
         if (!loopPlayer.isRunning()) return;
+        renderGeneration.incrementAndGet();
+        hotRenderInFlight = false;
 
         hotRenderTask = () -> {
             hotRenderTask = null;

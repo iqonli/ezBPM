@@ -8,6 +8,8 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 
 /** Atomic app-private cache for already-decoded sample PCM. */
 public final class PcmSampleStore {
@@ -43,13 +45,16 @@ public final class PcmSampleStore {
             throw error;
         }
 
-        if (target.exists() && !target.delete()) {
-            temporary.delete();
-            throw new IOException("无法替换旧音色缓存");
-        }
-        if (!temporary.renameTo(target)) {
-            temporary.delete();
-            throw new IOException("无法完成音色缓存写入");
+        try {
+            Files.move(temporary.toPath(), target.toPath(),
+                    StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException atomicMoveUnavailable) {
+            try {
+                Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            } catch (IOException moveFailed) {
+                temporary.delete();
+                throw new IOException("无法完成音色缓存写入", moveFailed);
+            }
         }
     }
 

@@ -686,15 +686,6 @@ public class MainActivity extends Activity {
         Uri uri = data.getData();
         String name = getDisplayName(uri);
         int grantFlags = data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-        if ((grantFlags & Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0) {
-            try {
-                getContentResolver().takePersistableUriPermission(uri, grantFlags);
-            } catch (SecurityException ignored) {
-                // Some document providers return a transient grant only; decoding still proceeds.
-            }
-        }
-
-        final int slot = sample;
         final boolean persistedUri;
         if ((grantFlags & Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0) {
             boolean persisted = false;

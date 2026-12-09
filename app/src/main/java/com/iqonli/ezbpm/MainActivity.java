@@ -54,6 +54,7 @@ import org.json.JSONObject;
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicIntegerArray;
 
@@ -115,6 +116,9 @@ public class MainActivity extends Activity {
     private LoopAudioPlayer loopPlayer;
     private ExecutorService backendExecutor;
     private ExecutorService sampleExecutor;
+    private ExecutorService meterExecutor;
+    private final AtomicBoolean meterPending = new AtomicBoolean();
+    private final AtomicInteger meterGeneration = new AtomicInteger();
     private java.util.concurrent.Future<?> renderFuture;
     private Handler mainHandler;
     private final AtomicInteger renderGeneration = new AtomicInteger();
@@ -157,6 +161,7 @@ public class MainActivity extends Activity {
             return thread;
         });
         sampleExecutor = Executors.newSingleThreadExecutor(r -> new Thread(r,"ezBPM-SampleIO"));
+        meterExecutor = Executors.newSingleThreadExecutor(r -> new Thread(r,"ezBPM-Meter"));
         pcmSamples = BuiltInSamples.createBank();
         previewPlayer = new SamplePreviewPlayer();
         tempoEngine = new TapTempoEngine();
@@ -418,8 +423,10 @@ public class MainActivity extends Activity {
         addButton = new ImageButton(this);
         addButton.setImageTintList(ColorStateList.valueOf(WHITE));
         addButton.setElevation(dp(6));
-        installHaptics(addButton, () -> multiSelectMode ? HAPTIC_DELETE : HAPTIC_ACTION);
-        addButton.setOnClickListener(v -> { if (multiSelectMode) deleteSelectedCards(); else showAdd(); });
+        addButton.setOnClickListener(v -> {
+            if (multiSelectMode) deleteSelectedCards();
+            else { performHaptic(v, HAPTIC_ACTION); showAdd(); }
+        });
         FrameLayout.LayoutParams fab = new FrameLayout.LayoutParams(dp(56), dp(56), Gravity.BOTTOM | Gravity.END);
         fab.setMargins(0, 0, dp(20), dp(20)); editor.addView(addButton, fab);
         updateFab();
@@ -455,15 +462,18 @@ public class MainActivity extends Activity {
 
     private void deleteSelectedCards() {
         if (!editable() || selectedCardIds.isEmpty()) return;
+        int removed = 0;
         for (int i = cards.size() - 1; i >= 0; i--) {
             if (selectedCardIds.contains(cards.get(i).id)) {
                 cards.remove(i);
+                removed++;
                 if (adapter != null) adapter.notifyItemRemoved(i);
             }
         }
         selectedCardIds.clear();
         multiSelectMode = false;
         updateFab();
+        if (removed > 0) performHaptic(getWindow().getDecorView(), HAPTIC_DELETE);
         onProjectEdited();
     }
 
@@ -736,13 +746,13 @@ public class MainActivity extends Activity {
         long id=draggedId;int action=releaseAction;int original=dragOriginalPosition;
         RecyclerView.ViewHolder owner=dragOwner;
         clearDragViews();
-        if(action==1)performHaptic(getWindow().getDecorView(), HAPTIC_DELETE);
-        else if(action==2)performHaptic(getWindow().getDecorView(), HAPTIC_ACTION);
+        if(action==2)performHaptic(getWindow().getDecorView(), HAPTIC_ACTION);
         if(action==1&&owner!=null)owner.itemView.setAlpha(0f);
         list.post(()->{
             int position=-1;for(int i=0;i<cards.size();i++)if(cards.get(i).id==id){position=i;break;}
             if(position>=0&&action==1){
                 cards.remove(position);adapter.notifyItemRemoved(position);
+                performHaptic(getWindow().getDecorView(), HAPTIC_DELETE);
             } else if(position>=0&&action==2){
                 if(original>=0&&position!=original){
                     CardItem moving=cards.remove(position);
@@ -869,10 +879,18 @@ public class MainActivity extends Activity {
         int p = h.getBindingAdapterPosition(); if (p < 0 || !editable()) return;
         new AlertDialog.Builder(this).setTitle(cards.get(p).play ? "PLAY" : "WAIT")
                 .setItems(new String[]{"上移", "下移", "删除"}, (d, action) -> {
-                    performHaptic(getWindow().getDecorView(), action == 2 ? HAPTIC_DELETE : HAPTIC_ACTION);
                     int current = h.getBindingAdapterPosition(); if (current < 0 || !editable()) return;
-                    if (action == 2) { cards.remove(current); adapter.notifyItemRemoved(current); }
-                    else { int target = current + (action == 0 ? -1 : 1); if (target >= 0 && target < cards.size()) { Collections.swap(cards, current, target); adapter.notifyItemMoved(current, target); } }
+                    if (action == 2) {
+                        cards.remove(current); adapter.notifyItemRemoved(current);
+                        performHaptic(getWindow().getDecorView(), HAPTIC_DELETE);
+                    } else {
+                        performHaptic(getWindow().getDecorView(), HAPTIC_ACTION);
+                        int target = current + (action == 0 ? -1 : 1);
+                        if (target >= 0 && target < cards.size()) {
+                            Collections.swap(cards, current, target);
+                            adapter.notifyItemMoved(current, target);
+                        }
+                    }
                     onProjectEdited();
                 }).show();
     }
@@ -928,6 +946,7 @@ public class MainActivity extends Activity {
         Toast.makeText(this,"音色 "+(slot+1)+" 已恢复内置音色",Toast.LENGTH_SHORT).show();
     }
     private void syncVisualUpdates(){
+        meterGeneration.incrementAndGet();
         Choreographer choreographer = Choreographer.getInstance();
         choreographer.removeFrameCallback(visualFrameCallback);
         if(playing&&drumPage&&sampleButtons[0]!=null){
@@ -940,8 +959,34 @@ public class MainActivity extends Activity {
     }
     private void updatePlaybackVisuals(){
         if(loopPlayer==null)return;
-        LoopPlaybackEngine.PlaybackPosition position=loopPlayer.getPlaybackPosition();if(position==null)return;
-        position.loop.sampleRmsAt(position.frame,sampleLevels);
+        LoopPlaybackEngine.PlaybackPosition position=loopPlayer.getPlaybackPosition();
+        if(position==null)return;
+        updateCardProgress(position);
+        requestSampleMeter(position);
+    }
+    private void requestSampleMeter(LoopPlaybackEngine.PlaybackPosition position){
+        if(meterExecutor==null||!meterPending.compareAndSet(false,true))return;
+        final int generation=meterGeneration.get();
+        final float[] levels=new float[8];
+        try{
+            meterExecutor.execute(()->{
+                boolean sampled=false;
+                try{position.loop.sampleRmsAt(position.frame,levels);sampled=true;}
+                finally{
+                    final boolean ready=sampled;
+                    mainHandler.post(()->{
+                        meterPending.set(false);
+                        if(!ready||generation!=meterGeneration.get()||!playing||!drumPage||isFinishing()||isDestroyed())return;
+                        LoopPlaybackEngine.PlaybackPosition current=loopPlayer==null?null:loopPlayer.getPlaybackPosition();
+                        if(current==null||current.loop!=position.loop)return;
+                        updateSampleMeterLevels(levels);
+                    });
+                }
+            });
+        }catch(java.util.concurrent.RejectedExecutionException ignored){meterPending.set(false);}
+    }
+    private void updateSampleMeterLevels(float[] levels){
+        System.arraycopy(levels,0,sampleLevels,0,8);
         for(int i=0;i<sampleButtons.length;i++){
             Button button=sampleButtons[i];if(button==null)continue;
             int shade=238-Math.round(238f*Math.min(1f,sampleLevels[i]/0.65f));
@@ -951,7 +996,6 @@ public class MainActivity extends Activity {
                 button.setTextColor(Color.rgb(255-shade,255-shade,255-shade));
             }
         }
-        updateCardProgress(position);
     }
     private void resetSampleMeters(){
         for(int i=0;i<sampleButtons.length;i++){
@@ -1371,6 +1415,8 @@ public class MainActivity extends Activity {
         for (int i = 0; i < sampleLoadGeneration.length(); i++) sampleLoadGeneration.incrementAndGet(i);
         if (backendExecutor != null) backendExecutor.shutdownNow();
         if (sampleExecutor != null) sampleExecutor.shutdownNow();
+        meterGeneration.incrementAndGet();
+        if (meterExecutor != null) meterExecutor.shutdownNow();
         if (loopPlayer != null) loopPlayer.release();
         super.onDestroy();
     }
@@ -1510,13 +1556,14 @@ public class MainActivity extends Activity {
     private void performHaptic(View view, int kind) {
         int feedback;
         switch (kind) {
-            case HAPTIC_TAP: feedback = HapticFeedbackConstants.KEYBOARD_TAP; break;
+            case HAPTIC_TAP:
+                feedback = Build.VERSION.SDK_INT >= 30 ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.VIRTUAL_KEY; break;
             case HAPTIC_TOGGLE: feedback = HapticFeedbackConstants.CLOCK_TICK; break;
             case HAPTIC_ACTION: feedback = HapticFeedbackConstants.CONTEXT_CLICK; break;
             case HAPTIC_CONFIRM:
                 feedback = Build.VERSION.SDK_INT >= 30 ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.VIRTUAL_KEY; break;
             case HAPTIC_DELETE:
-                feedback = Build.VERSION.SDK_INT >= 30 ? HapticFeedbackConstants.REJECT : HapticFeedbackConstants.CONTEXT_CLICK; break;
+                feedback = Build.VERSION.SDK_INT >= 30 ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.VIRTUAL_KEY; break;
             case HAPTIC_LONG_PRESS: feedback = HapticFeedbackConstants.LONG_PRESS; break;
             default: feedback = HapticFeedbackConstants.VIRTUAL_KEY; break;
         }
@@ -1580,7 +1627,14 @@ public class MainActivity extends Activity {
                     }
                     staged.add(item);
                 }
+                CardItem lastPlay = null, lastWait = null;
+                for (CardItem item : staged) {
+                    if (item.play) lastPlay = item;
+                    else lastWait = item;
+                }
                 cards.clear(); cards.addAll(staged); nextId = stagedNextId;
+                if (lastPlay != null) rememberCard(lastPlay);
+                if (lastWait != null) rememberCard(lastWait);
                 selectedCardIds.clear(); multiSelectMode = false;
                 getPreferences(MODE_PRIVATE).edit().putString("loop_editor_format", parsed.format.name()).apply();
                 updateFab();
@@ -1590,7 +1644,13 @@ public class MainActivity extends Activity {
         });
         installHaptics(convert, HAPTIC_ACTION); installHaptics(copy, HAPTIC_ACTION);
         installHaptics(paste, HAPTIC_ACTION); installHaptics(confirm, HAPTIC_CONFIRM);
-        dialog.show(); input.clearFocus(); content.requestFocus();
+        dialog.show();
+        int titleId = getResources().getIdentifier("alertTitle", "id", "android");
+        if (titleId != 0) {
+            TextView title = dialog.getWindow() == null ? null : dialog.getWindow().getDecorView().findViewById(titleId);
+            if (title != null) { title.setTextSize(20); title.setTextColor(FG); }
+        }
+        input.clearFocus(); content.requestFocus();
         if (dialog.getWindow() != null) dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
     }
 }

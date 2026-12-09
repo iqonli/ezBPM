@@ -2,7 +2,7 @@
 
 Run after installing a debug APK on an Android device/emulator:
     python3 tools/ui-smoke.py
-The script checks UI state and AudioTrack start/pause integration; it cannot verify
+The script checks UI state and AudioTrack start/Stop integration; it cannot verify
 what the speaker physically sounds like.
 """
 import json
@@ -112,6 +112,24 @@ wait_text("Normal")
 # First install creates exactly PLAY 1/AWAIT and WAIT 120 BPM 1/1.
 tap_text("鼓机")
 wait_text("= 500.00 ms")
+tap_desc("编辑Loop")
+wait_text("编辑Loop")
+editor = next((node for node in nodes() if node.get("class") == "android.widget.EditText"), None)
+if editor is None:
+    raise AssertionError("Loop editor input is missing")
+original_format = editor.get("text", "")
+tap_text("转换")
+converted_format = next((node.get("text", "") for node in nodes()
+                         if node.get("class") == "android.widget.EditText"), "")
+if not converted_format or converted_format == original_format:
+    raise AssertionError("Loop editor conversion did not change format")
+tap_text("转换")
+normalized_format = next((node.get("text", "") for node in nodes()
+                          if node.get("class") == "android.widget.EditText"), "")
+if not normalized_format or normalized_format == converted_format:
+    raise AssertionError("Loop editor could not convert back to the original format")
+tap_text("确认")
+wait_text("Play loop")
 for sample in "12345678":
     if find_text(sample) is None:
         raise AssertionError(f"Missing sample slot {sample}")
@@ -121,12 +139,13 @@ screenshot("03-drum")
 transport = find_text("Play loop")
 tx, ty = bounds(transport)
 tap_desc("PLAY 音色 4", 0.0)  # Open hat is long enough for the UI automation round trip.
-adb("shell", "input", "tap", str(tx), str(ty))  # stops the audition without starting a loop
+tap_desc("PLAY 音色 4", 0.0)  # A second click must create an overlapping audition.
+adb("shell", "input", "tap", str(tx), str(ty))  # Stop both auditions without starting a loop
 time.sleep(.25)
 wait_text("Play loop")
 tap_text("Play loop")
-wait_text("暂停")
-tap_text("暂停")
+wait_text("Stop")
+tap_text("Stop")
 wait_text("Play loop")
 
 # The top sample bank uses a native long-press action to restore the built-in slot.
@@ -143,11 +162,11 @@ wait_text("BLOCK")
 tap_text("BLOCK")
 wait_text("AWAIT")
 
-# Locked playback disables editing, while pause restores editing.
+# Locked playback disables editing, while Stop restores editing.
 tap_text("热渲染")
 wait_text("锁定")
 tap_text("Play loop")
-wait_text("暂停")
+wait_text("Stop")
 assert_enabled(find_text("AWAIT"), False)
 sample_bank = find_desc("音色 1，Kick，点击导入，长按恢复内置音色")
 assert_enabled(sample_bank, True)
@@ -155,7 +174,7 @@ assert_clickable(sample_bank, False)
 if sample_bank.get("long-clickable") != "false":
     raise AssertionError(f"locked sample bank still accepts long press: {sample_bank.attrib}")
 screenshot("04-locked-playing")
-tap_text("暂停")
+tap_text("Stop")
 wait_text("Play loop")
 assert_enabled(find_text("AWAIT"), True)
 tap_text("锁定")
@@ -163,16 +182,16 @@ wait_text("热渲染")
 
 # Hot-render mode keeps card controls editable during playback.
 tap_text("Play loop")
-wait_text("暂停")
+wait_text("Stop")
 assert_enabled(find_text("AWAIT"), True)
 tap_text("AWAIT")
 wait_text("BLOCK")
 time.sleep(0.5)  # allow the replacement loop to render and switch at its boundary
 tap_text("BLOCK")
 wait_text("AWAIT")
-tap_text("暂停")
+tap_text("Stop")
 wait_text("Play loop")
-screenshot("05-paused")
+screenshot("05-Stopd")
 
 # Persist a changed sequence, force-stop, and confirm it returns.
 tap_desc("在底部添加卡片")

@@ -68,6 +68,11 @@ public class LoopFormatCodecTest {
         assertInvalid("[{type: play, mode: await, sample: 1}] trailing");
     }
 
+    @Test public void rejectsUnderflowAndCaseInsensitiveDuplicateFields() {
+        assertInvalid("[{type:'wait',value:1e-9999,unit:'ms',numerator:1,denominator:1}]");
+        assertInvalid("[{type:'play',TYPE:'play',mode:'await',sample:1}]");
+    }
+
     @Test public void jsonFieldNamesAndEnumValuesAreCaseInsensitive() {
         List<LoopFormatCodec.Command> commands=LoopFormatCodec.parse("[{\"TYPE\":\"PLAY\",\"MODE\":\"AWAIT\",\"SAMPLE\":2}]").commands;
         assertEquals(2,commands.get(0).sample);

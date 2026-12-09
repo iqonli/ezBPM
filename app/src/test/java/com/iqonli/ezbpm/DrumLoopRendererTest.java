@@ -128,6 +128,23 @@ public class DrumLoopRendererTest {
         assertEquals(0.75f, loop.cardProgress(302L,720), 0.001f);
     }
 
+    @Test public void zeroWaitDoesNotConsumeAwaitsOrBecomeTheFirstProgressGroup() {
+        PcmSample[] samples = bank(new float[480]);
+        DrumLoopRenderer.RenderedLoop loop = DrumLoopRenderer.render(Arrays.asList(
+                new DrumLoopRenderer.Card(401L,false,0,false,"ms","500","0","1"),
+                new DrumLoopRenderer.Card(402L,true,0,false,"BPM","120","1","1"),
+                new DrumLoopRenderer.Card(403L,false,0,false,"ms","20","1","1"),
+                new DrumLoopRenderer.Card(404L,true,1,false,"BPM","120","1","1")
+        ), samples);
+        assertEquals(960, loop.frameCount);
+        assertEquals(1f, loop.cardProgress(401L,0), 0f);
+        for (long id : new long[]{402L,403L,404L}) {
+            assertEquals(0f, loop.cardProgress(id,0), 0f);
+            assertEquals(0.5f, loop.cardProgress(id,480), 0.001f);
+            assertEquals(0.75f, loop.cardProgress(id,720), 0.001f);
+        }
+    }
+
     @Test public void invalidPlansAreRejected() {
         PcmSample[] samples = bank(new float[]{0.1f,0.1f});
         try {

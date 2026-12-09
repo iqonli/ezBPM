@@ -54,10 +54,14 @@ public final class DrumLoopRenderer {
    cursor=Math.round(timeline);
    if(cursor>MAX_LOOP_FRAMES)throw new IllegalArgumentException("循环超过 120 秒，请缩短 WAIT 或 BLOCK 音频");
    long duration=Math.max(0,cursor-start);
-   for(Long id:pendingAwaits)timings.add(new Timing(id,start,duration));
-   pendingAwaits.clear();
-   timings.add(new Timing(card.id,start,duration));
-   if(firstGroupStart<0){firstGroupStart=start;firstGroupDuration=duration;}
+   if(duration>0){
+    for(Long id:pendingAwaits)timings.add(new Timing(id,start,duration));
+    pendingAwaits.clear();
+    timings.add(new Timing(card.id,start,duration));
+    if(firstGroupStart<0){firstGroupStart=start;firstGroupDuration=duration;}
+   }else{
+    timings.add(new Timing(card.id,start,0));
+   }
   }
   if(cursor<=0)throw new IllegalArgumentException("循环时长为 0，至少需要一个有效 WAIT 或 BLOCK");
   if(cursor<MIN_LOOP_FRAMES)throw new IllegalArgumentException("循环时长不能短于 20 ms");

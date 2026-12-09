@@ -37,3 +37,7 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 }
+
+dependencies {
+    implementation "androidx.recyclerview:recyclerview:1.4.0"
+}

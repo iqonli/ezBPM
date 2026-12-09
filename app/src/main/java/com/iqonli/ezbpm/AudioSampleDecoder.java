@@ -26,13 +26,13 @@ public final class AudioSampleDecoder {
     private AudioSampleDecoder() {}
 
     public static PcmSample decode(Context context, Uri uri, String displayName) throws IOException {
-        if (context == null || uri == null) throw new IllegalArgumentException("音频 URI 无效");
+        if (context == null || uri == null) throw new IllegalArgumentException("Invalid audio URI");
         Context app = context.getApplicationContext();
         return decodeSource(extractor -> extractor.setDataSource(app, uri, null), displayName);
     }
 
     public static PcmSample decodeFile(Context context, File file, String displayName) throws IOException {
-        if (context == null || file == null || !file.isFile()) throw new IOException("音色文件不存在");
+        if (context == null || file == null || !file.isFile()) throw new IOException("Sample file does not exist");
         String path = file.getAbsolutePath();
         return decodeSource(extractor -> extractor.setDataSource(path), displayName);
     }
@@ -63,7 +63,7 @@ public final class AudioSampleDecoder {
                     break;
                 }
             }
-            if (audioTrack < 0 || inputFormat == null) throw new IOException("文件中没有可解码的音轨");
+            if (audioTrack < 0 || inputFormat == null) throw new IOException("No decodable audio track was found");
             String mime = inputFormat.getString(MediaFormat.KEY_MIME);
             extractor.selectTrack(audioTrack);
             decoder = MediaCodec.createDecoderByType(mime);
@@ -73,15 +73,15 @@ public final class AudioSampleDecoder {
 
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
             while (!outputDone) {
-                if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException("音频解码已取消");
+                if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException("Audio decoding was cancelled");
                 if (SystemClock.elapsedRealtime() - decodeStartedAt > MAX_DECODE_MILLIS) {
-                    throw new IOException("音频解码超时");
+                    throw new IOException("Audio decoding timed out");
                 }
                 if (!inputDone) {
                     int inputIndex = decoder.dequeueInputBuffer(TIMEOUT_US);
                     if (inputIndex >= 0) {
                         ByteBuffer input = decoder.getInputBuffer(inputIndex);
-                        if (input == null) throw new IOException("解码器输入缓冲区不可用");
+                        if (input == null) throw new IOException("Decoder input buffer is unavailable");
                         input.clear();
                         int size = extractor.readSampleData(input, 0);
                         if (size < 0) {
@@ -112,11 +112,11 @@ public final class AudioSampleDecoder {
                             pcmEncoding = outputFormat.getInteger(MediaFormat.KEY_PCM_ENCODING);
                         }
                         ByteBuffer output = decoder.getOutputBuffer(outputIndex);
-                        if (output == null) throw new IOException("解码器输出缓冲区不可用");
+                        if (output == null) throw new IOException("Decoder output buffer is unavailable");
                         if (converter == null) {
                             converter = new PcmConverter(sourceRate, channels, pcmEncoding, PcmSample.MAX_FRAMES);
                         } else if (!converter.matches(sourceRate, channels, pcmEncoding)) {
-                            throw new IOException("音频在解码过程中改变了 PCM 格式");
+                            throw new IOException("PCM format changed during decoding");
                         }
                         converter.append(output, info.offset, info.size);
                         if (converter.full()) {
@@ -128,13 +128,13 @@ public final class AudioSampleDecoder {
                     decoder.releaseOutputBuffer(outputIndex, false);
                 }
             }
-            if (converter == null) throw new IOException("音频解码后没有可用 PCM 数据");
+            if (converter == null) throw new IOException("No usable PCM data was decoded");
             float[][] stereo = converter.finishStereo();
             return new PcmSample(stereo[0], stereo[1], displayName, truncated);
         } catch (IOException error) {
             throw error;
         } catch (Exception error) {
-            throw new IOException("无法解码该音频：" + error.getMessage(), error);
+            throw new IOException("Unable to decode audio: " + error.getMessage(), error);
         } finally {
             if (decoder != null) {
                 if (started) try { decoder.stop(); } catch (RuntimeException ignored) {}

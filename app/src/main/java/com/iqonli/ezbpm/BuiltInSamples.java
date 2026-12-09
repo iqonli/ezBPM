@@ -36,17 +36,17 @@ public final class BuiltInSamples {
 
     public static File materialize(Context context, int slot) throws IOException {
         if (context == null || slot < 0 || slot >= FILES.length) {
-            throw new IllegalArgumentException("内置音色编号无效");
+            throw new IllegalArgumentException("Built-in Sample index is invalid");
         }
         byte[] source = readEntry(context, FILES[slot]);
         byte[] audio = extractAudioPayload(source);
         boolean ogg = startsWith(audio, "OggS");
         boolean wav = audio.length >= 12 && startsWith(audio, "RIFF")
                 && audio[8] == 'W' && audio[9] == 'A' && audio[10] == 'V' && audio[11] == 'E';
-        if (!ogg && !wav) throw new IOException("内置音色容器无效：" + FILES[slot]);
+        if (!ogg && !wav) throw new IOException("Built-in Sample archive is invalid: " + FILES[slot]);
 
         File directory = new File(context.getFilesDir(), "builtin-samples");
-        if (!directory.isDirectory() && !directory.mkdirs()) throw new IOException("无法创建内置音色目录");
+        if (!directory.isDirectory() && !directory.mkdirs()) throw new IOException("Unable to create built-in Sample directory");
         File output = new File(directory, "sample-" + (slot + 1) + (ogg ? ".ogg" : ".wav"));
         File temporary = new File(directory, output.getName() + ".tmp");
         try (FileOutputStream stream = new FileOutputStream(temporary)) {
@@ -55,11 +55,11 @@ public final class BuiltInSamples {
         }
         if (output.exists() && !output.delete()) {
             temporary.delete();
-            throw new IOException("无法替换内置音色文件");
+            throw new IOException("Unable to replace built-in Sample file");
         }
         if (!temporary.renameTo(output)) {
             temporary.delete();
-            throw new IOException("无法保存内置音色文件");
+            throw new IOException("Unable to save built-in Sample file");
         }
         return output;
     }
@@ -108,7 +108,7 @@ public final class BuiltInSamples {
                 return output.toByteArray();
             }
         }
-        throw new IOException("采样包缺少文件：" + wanted);
+        throw new IOException("Sample archive is missing: " + wanted);
     }
 
     private static byte[] readArchive(Context context) throws IOException {
@@ -124,7 +124,7 @@ public final class BuiltInSamples {
             }
             byte[] decoded = output.toByteArray();
             if (decoded.length < 22 || decoded[0] != 'P' || decoded[1] != 'K') {
-                throw new IOException("内置采样包损坏");
+                throw new IOException("Built-in Sample archive is corrupted");
             }
             archive = decoded;
             return decoded;

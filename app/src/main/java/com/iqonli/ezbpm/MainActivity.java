@@ -602,7 +602,7 @@ public class MainActivity extends Activity {
             for (CardItem card : cards) {
                 if (!selectedCardIds.contains(card.id) || card.play != match.play || !matchesBatch(card, match)) continue;
                 matched++;
-                if (applyBatchReplacement(card, replacement)) changed++;
+                if (applyBatchReplacement(card, replacement)) { changed++; rememberCard(card); }
             }
             if (matched == 0) {
                 Toast.makeText(this, "No selected cards matched", Toast.LENGTH_SHORT).show();
@@ -649,6 +649,7 @@ public class MainActivity extends Activity {
                     sample.setOnClickListener(v -> {
                         if (!spec.samples.remove(Integer.valueOf(slot))) spec.samples.add(slot);
                         Collections.sort(spec.samples);
+                        playSamplePreview(slot);
                         updateBatchSampleButtons(sampleChoices, spec);
                     });
                     sampleChoices.add(sample);

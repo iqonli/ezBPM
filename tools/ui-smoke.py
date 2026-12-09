@@ -85,6 +85,14 @@ def assert_enabled(node, expected):
         raise AssertionError(f"enabled={actual}, expected {expected}: {node.attrib}")
 
 
+def assert_clickable(node, expected):
+    if node is None:
+        raise AssertionError("Expected control was not found")
+    actual = node.get("clickable") == "true"
+    if actual != expected:
+        raise AssertionError(f"clickable={actual}, expected {expected}: {node.attrib}")
+
+
 # Start from a clean Activity instance, retaining the app's saved project.
 adb("shell", "am", "force-stop", "com.iqonli.ezbpm")
 adb("shell", "am", "start", "-W", "-n", "com.iqonli.ezbpm/.MainActivity")
@@ -141,7 +149,11 @@ wait_text("锁定")
 tap_text("Play loop")
 wait_text("暂停")
 assert_enabled(find_text("AWAIT"), False)
-assert_enabled(find_desc("音色 1，Kick，点击导入，长按恢复内置音色"), False)
+sample_bank = find_desc("音色 1，Kick，点击导入，长按恢复内置音色")
+assert_enabled(sample_bank, True)
+assert_clickable(sample_bank, False)
+if sample_bank.get("long-clickable") != "false":
+    raise AssertionError(f"locked sample bank still accepts long press: {sample_bank.attrib}")
 screenshot("04-locked-playing")
 tap_text("暂停")
 wait_text("Play loop")

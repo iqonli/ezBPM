@@ -1,25 +1,41 @@
 # ezBPM
 
-Android 节拍工具的 UI 演示，包名 `com.iqonli.ezbpm`。
+Android 节拍测速与循环鼓机，包名 `com.iqonli.ezbpm`。现有 UI 已冻结，后端通过独立引擎接入。
 
-界面沿用 ezCD 的浅灰底、白色平面、蓝色强调、4 dp 卡片与原生 Material 按钮。只有「点击测速」「鼓机」两个 tab。
+## 点击测速
 
-- 点击测速：整页空白处可敲击，大号灰阶读数，底部悬浮 Normal / Swing、重置、半速与倍速操作。敲击只显示节拍标记和触觉反馈，不生成虚构 BPM。
-- 鼓机：顶部一排 1–8 音色文件入口，系统文件选择器选取后显示文件名；原型未读取音频内容。
-- 播放区：热渲染 / 锁定单按钮切换、Play loop / 暂停状态演示。锁定播放时禁止编辑，暂停可继续编辑。
-- PLAY 卡片：直接显示 1–8 八个音色按钮，蓝色标记选中项，右下角 AWAIT / BLOCK 单按钮切换。
-- WAIT 卡片：数值与单位在上方、`n / m` 在右下方编辑，小数分子与分母，右下角实时显示计算时长。切换单位保留原数值。
-- 卡片左侧整列拖动排序，左右滑动删除；RecyclerView + ItemTouchHelper 处理移动、自动滚动与动画。左侧拖动柄点击也可打开无障碍排序/删除菜单。
-- 右下角加号只向末尾追加卡片。点输入框外立即清除焦点并收起键盘。旋转屏幕保留卡片与演示状态。
+- Normal：使用最近最多 7 个有效间隔的中位数计算 BPM。
+- Swing：将相邻两个 subdivision 间隔合并为一拍，再对最近最多 4 个拍长取中位数。
+- 最小有效点击间隔 100 ms；间隔超过 3 秒重新开始采样；相对当前基准偏差超过 20% 时清空旧窗口。
+- 切换 Normal/Swing 或 Reset 后重新采样。
 
-卡片背景以浅灰色大字显示 PLAY / WAIT，顶部 tab 使用常规 14 sp 字号。页面不显示操作教程或开发状态说明。
+## 音色与卡片
 
-演示初始序列使用 110.12 BPM 的 1/3、2/3 等待，便于观察 swing 编排。
+- 默认 8 种可播放内置音色：Kick、Snare、Closed hat、Open hat、Clap、Rim、Tom、Shaker。
+- 顶部 1–8 入口可导入/替换音频。使用系统 MediaExtractor/MediaCodec 解码，统一为 48 kHz 单声道浮点 PCM；播放时转换为 48 kHz 双声道 PCM16。
+- 单个导入音色最多使用前 15 秒。解码在后台执行，解码后的 PCM 缓存于应用私有目录；应用重启后优先加载缓存。
+- PLAY 选择音色。AWAIT 启动后立即执行下一张卡；BLOCK 等待当前音色播放完成。
+- WAIT 支持 BPM/ms、小数数值和小数分子/分母。BPM 时长为 `60000 / BPM × n / m`；ms 时长为 `value × n / m`。
 
-尚未接入：测速算法、音频解码/播放、内存 loop 渲染、尾音回卷、热更新调度、工程持久化。播放控件只演示界面状态。
+## 循环与播放
 
-## 构建
+- 播放前将完整卡片序列渲染为内存 PCM 循环缓冲区。
+- AWAIT 不推进时间游标；BLOCK 按音色帧数推进；WAIT 按计算时长推进。
+- 所有音色在循环时间轴上混合。循环末尾越界的 AWAIT 音频按帧折回开头，超出一个循环的长音色也会按循环长度多次折叠混合。
+- 混音峰值限制在 ±0.98；循环长度限制为 20 ms–120 s。
+- AudioTrack 使用阻塞式持续写入循环缓冲区。暂停保留当前播放位置；继续播放恢复。热渲染在当前循环边界切换新缓冲区；锁定模式播放时禁止编辑，暂停后允许编辑。
 
-JDK 17，Gradle 8.13，compile SDK 36，target SDK 34，最低 Android 8.1 / API 27。
+## 工程保存
 
-界面使用 Android framework Views；列表手势使用 AndroidX RecyclerView 1.4.0，无 Compose 或 Material Components 依赖。每次 main 推送由 Actions 构建 APK，并发布临时预览版。临时构建沿用原工作流的随机签名，不同构建之间可能需要卸载后安装。
+本地保存卡片顺序、卡片类型、音色索引、AWAIT/BLOCK、WAIT 参数、音色名称与 URI、Normal/Swing 和热渲染/锁定状态。导入音色的解码 PCM 保存在应用私有缓存中，不依赖原文件一直可访问。
+
+## 构建与测试
+
+- JDK 17、Gradle 8.13、Android Gradle Plugin 8.13.0
+- compile SDK 36、target SDK 34、最低 API 27
+- UI 使用 Android framework Views；列表使用 AndroidX RecyclerView 1.4.0。
+- `gradle testDebugUnitTest` 运行 TAP、循环调度、PCM 缓存单元测试。
+- 每次 main 推送由 GitHub Actions 先运行单元测试，再构建签名 Release APK。
+- 临时构建每次使用随机签名；不同构建之间安装时可能需要卸载旧版。
+
+手动验收项目见 [BACKEND_ACCEPTANCE.md](BACKEND_ACCEPTANCE.md)。连接 Android 设备或模拟器后，可运行 `python3 tools/ui-smoke.py` 做 UI 与播放状态冒烟检查。该脚本不能代替耳机/扬声器的实际听音验收。

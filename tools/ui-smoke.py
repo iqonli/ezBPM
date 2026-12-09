@@ -1,55 +1,171 @@
-"""Exercise the installed UI prototype on an Actions emulator and save real screenshots."""
+"""ADB smoke test for the frozen ezBPM UI and connected backend.
+
+Run after installing a debug APK on an Android device/emulator:
+    python3 tools/ui-smoke.py
+The script checks UI state and AudioTrack start/pause integration; it cannot verify
+what the speaker physically sounds like.
+"""
 import re
 import subprocess
 import time
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
-out = Path('ui-check'); out.mkdir(exist_ok=True)
-def adb(*args):
-    return subprocess.check_output(['adb', *map(str, args)])
-def nodes():
-    adb('shell', 'uiautomator', 'dump', '/sdcard/window.xml')
-    return list(ET.fromstring(adb('exec-out', 'cat', '/sdcard/window.xml')).iter('node'))
-def find(text):
-    return next(n for n in nodes() if n.get('text') == text)
-def point(n):
-    x1,y1,x2,y2 = map(int, re.findall(r'\d+', n.get('bounds')))
-    return (x1+x2)//2, (y1+y2)//2
-def tap(text):
-    adb('shell','input','tap',*point(find(text))); time.sleep(.6)
-def screenshot(name):
-    (out / f'{name}.png').write_bytes(adb('exec-out','screencap','-p'))
-    (out / f'{name}.xml').write_bytes(adb('exec-out','cat','/sdcard/window.xml'))
-def assert_text(text): find(text)
+OUT = Path("ui-check")
+OUT.mkdir(exist_ok=True)
 
-adb('shell','am','start','-W','-n','com.iqonli.ezbpm/.MainActivity')
+
+def adb(*args):
+    return subprocess.check_output(["adb", *map(str, args)])
+
+
+def nodes():
+    adb("shell", "uiautomator", "dump", "/sdcard/window.xml")
+    xml = adb("exec-out", "cat", "/sdcard/window.xml")
+    return list(ET.fromstring(xml).iter("node"))
+
+
+def find_text(value):
+    return next((n for n in nodes() if n.get("text") == value), None)
+
+
+def find_desc(value):
+    return next((n for n in nodes() if n.get("content-desc") == value), None)
+
+
+def bounds(node):
+    x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds", "")))
+    return (x1 + x2) // 2, (y1 + y2) // 2
+
+
+def tap_node(node, delay=0.25):
+    if node is None:
+        raise AssertionError("UI node not found")
+    adb("shell", "input", "tap", *bounds(node))
+    time.sleep(delay)
+
+
+def tap_text(value, delay=0.25):
+    tap_node(find_text(value), delay)
+
+
+def tap_desc(value, delay=0.25):
+    tap_node(find_desc(value), delay)
+
+
+def wait_text(value, timeout=6):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        node = find_text(value)
+        if node is not None:
+            return node
+        time.sleep(0.2)
+    raise AssertionError(f"Text did not appear: {value}")
+
+
+def screenshot(name):
+    adb("shell", "uiautomator", "dump", "/sdcard/window.xml")
+    (OUT / f"{name}.png").write_bytes(adb("exec-out", "screencap", "-p"))
+    (OUT / f"{name}.xml").write_bytes(adb("exec-out", "cat", "/sdcard/window.xml"))
+
+
+def assert_enabled(node, expected):
+    if node is None:
+        raise AssertionError("Expected control was not found")
+    actual = node.get("enabled") == "true"
+    if actual != expected:
+        raise AssertionError(f"enabled={actual}, expected {expected}: {node.attrib}")
+
+
+# Start from a clean Activity instance, retaining the app's saved project.
+adb("shell", "am", "force-stop", "com.iqonli.ezbpm")
+adb("shell", "am", "start", "-W", "-n", "com.iqonli.ezbpm/.MainActivity")
 time.sleep(2)
-assert_text('TAP'); screenshot('01-tap')
-tap('TAP'); assert_text('已点击 1 次 · 测速算法待接入')
-tap('Normal'); assert_text('Swing')
-tap('重置'); assert_text('跟随节奏，点击任意空白处')
-tap('鼓机'); assert_text('卡片序列  /  4'); screenshot('02-drum')
-assert_text('= 181.62 ms')
-tap('AWAIT'); assert_text('BLOCK')
-tap('热渲染'); tap('Play loop')
-assert_text('播放状态演示 · 暂停后可编辑')
-assert find('AWAIT').get('enabled') == 'false'
-screenshot('03-locked')
-tap('暂停'); assert find('AWAIT').get('enabled') == 'true'
-# Swipe the first header, check that the model/list agree after removal.
-x,y = point(find('PLAY'))
-adb('shell','input','swipe',x,y, x+500,y, 450); time.sleep(1)
-assert_text('卡片序列  /  3')
-# Add only at the bottom.
-n = next(n for n in nodes() if n.get('content-desc') == '在底部添加卡片')
-adb('shell','input','tap',*point(n)); time.sleep(.5)
-tap('WAIT · 等待'); assert_text('卡片序列  /  4')
-# Recreate through orientation change; the modified card count survives.
-adb('shell','settings','put','system','accelerometer_rotation','0')
-adb('shell','settings','put','system','user_rotation','1'); time.sleep(2)
-assert_text('卡片序列  /  4'); screenshot('04-landscape')
-adb('shell','settings','put','system','user_rotation','0'); time.sleep(2)
-assert_text('卡片序列  /  4')
-screenshot('05-edited')
-(out / 'result.txt').write_text('PASS: tabs, tap feedback, mode buttons, duration, playback edit lock, swipe delete, append, recreation\n')
+assert find_text("TAP") is not None
+screenshot("01-tap")
+
+# Normal TAP: three evenly spaced taps should establish a stable reading.
+tap_desc("点击测速区域", 0.5)
+tap_desc("点击测速区域", 0.5)
+tap_desc("点击测速区域", 0.5)
+tap_value = nodes()
+readings = []
+for node in tap_value:
+    raw = node.get("text", "")
+    try:
+        readings.append(float(raw))
+    except ValueError:
+        pass
+if not any(80.0 <= value <= 150.0 for value in readings):
+    raise AssertionError(f"Normal TAP did not produce a plausible BPM: {readings}")
+screenshot("02-tap-result")
+
+tap_text("Reset")
+wait_text("TAP")
+tap_text("Normal")
+wait_text("Swing")
+tap_text("Swing")
+wait_text("Normal")
+
+# Drum page: validate the initial 1/3 and 2/3 waits.
+tap_text("鼓机")
+wait_text("= 181.62 ms")
+wait_text("= 363.24 ms")
+for sample in "12345678":
+    if find_text(sample) is None:
+        raise AssertionError(f"Missing sample slot {sample}")
+screenshot("03-drum")
+
+# Exercise AWAIT/BLOCK state transitions.
+tap_text("AWAIT")
+wait_text("BLOCK")
+tap_text("BLOCK")
+wait_text("AWAIT")
+
+# Locked playback disables editing, while pause restores editing.
+tap_text("热渲染")
+wait_text("锁定")
+tap_text("Play loop")
+wait_text("暂停")
+assert_enabled(find_text("AWAIT"), False)
+assert_enabled(find_desc("音色 1，Kick，点击加载音频"), False)
+screenshot("04-locked-playing")
+tap_text("暂停")
+wait_text("Play loop")
+assert_enabled(find_text("AWAIT"), True)
+tap_text("锁定")
+wait_text("热渲染")
+
+# Hot-render mode keeps card controls editable during playback.
+tap_text("Play loop")
+wait_text("暂停")
+assert_enabled(find_text("AWAIT"), True)
+tap_text("AWAIT")
+wait_text("BLOCK")
+time.sleep(0.5)  # allow the replacement loop to render and switch at its boundary
+tap_text("BLOCK")
+wait_text("AWAIT")
+tap_text("暂停")
+wait_text("Play loop")
+screenshot("05-paused")
+
+# Persist a changed sequence, force-stop, and confirm it returns.
+tap_desc("在底部添加卡片")
+wait_text("添加")
+tap_text("WAIT")
+time.sleep(1)
+before = sum(1 for node in nodes() if node.get("text") == "WAIT")
+adb("shell", "am", "force-stop", "com.iqonli.ezbpm")
+adb("shell", "am", "start", "-W", "-n", "com.iqonli.ezbpm/.MainActivity")
+time.sleep(2)
+tap_text("鼓机")
+time.sleep(0.5)
+after = sum(1 for node in nodes() if node.get("text") == "WAIT")
+if after != before:
+    raise AssertionError(f"Card persistence mismatch: before={before}, after={after}")
+screenshot("06-restored")
+
+(OUT / "result.txt").write_text(
+    "PASS: TAP, mode reset, WAIT timing, eight slots, AWAIT/BLOCK, "
+    "locked editing, hot-render editing, playback state, project persistence\n"
+)

@@ -91,7 +91,7 @@ public final class TapTempoEngine {
     public synchronized double scaleBpm(double factor) {
         double scaled = multiplier * factor;
         if (!Double.isFinite(factor) || factor <= 0 || !Double.isFinite(scaled) || scaled <= 0 || (Double.isFinite(bpm) && !Double.isFinite(bpm * scaled)))
-            throw new IllegalArgumentException("速度倍率无效");
+            throw new IllegalArgumentException("Tempo multiplier is invalid");
         multiplier = scaled;
         return getBpm();
     }

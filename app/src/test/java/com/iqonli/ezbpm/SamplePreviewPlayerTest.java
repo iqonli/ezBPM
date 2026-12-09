@@ -18,12 +18,14 @@ public class SamplePreviewPlayerTest {
             this.maxWrite=maxWrite;this.forcedError=forcedError;this.allowComplete=allowComplete;
         }
         @Override public boolean isInitialized(){return true;}
+        @Override public void prepare(int frames){written.set(0);started=false;stopped=false;released=false;firstBlock=null;}
         @Override public int write(short[] data,int offset,int size){
             if(stopped)return -6;
             if(forcedError<0)return forcedError;
             if(firstBlock==null)firstBlock=java.util.Arrays.copyOfRange(data,offset,offset+Math.min(size,8));
             int count=Math.min(size,maxWrite);written.addAndGet(count);return count;
         }
+        @Override public void prepare(int frames){written.set(0);started=false;stopped=false;released=false;firstBlock=null;}
         @Override public void play(){writtenBeforeStart=written.get()>0;started=true;}
         @Override public void stop(){stopped=true;allowComplete=true;}
         @Override public long playbackHeadFrames(){return started&&allowComplete?written.get()/2L:0L;}
@@ -58,9 +60,9 @@ public class SamplePreviewPlayerTest {
         SamplePreviewPlayer player=new SamplePreviewPlayer(factory,new FakeRuntime());
         try{
             player.play(sample(48));
-            await(()->factory.tracks.size()==1&&factory.tracks.get(0).released);
+            await(()->!player.isPlaying());
             FakeTrack track=factory.tracks.get(0);
-            assertTrue(track.started);assertTrue(track.writtenBeforeStart);assertEquals(96,track.written.get());
+            assertTrue(track.started);assertTrue(track.writtenBeforeStart);assertEquals(96,track.written.get());assertTrue(track.stopped);
         }finally{player.release();}
     }
 
@@ -86,7 +88,7 @@ public class SamplePreviewPlayerTest {
             assertFalse(factory.tracks.get(0).stopped);assertFalse(factory.tracks.get(0).released);
             assertFalse(factory.tracks.get(1).stopped);assertEquals(128,factory.tracks.get(1).written.get());
             factory.tracks.get(0).allowComplete=true;factory.tracks.get(1).allowComplete=true;
-            await(()->factory.tracks.get(0).released&&factory.tracks.get(1).released);
+            await(()->!player.isPlaying());
         }finally{player.release();}
     }
 
@@ -98,9 +100,9 @@ public class SamplePreviewPlayerTest {
         player.play(sample(PcmSample.SAMPLE_RATE*2));
         await(()->factory.tracks.size()==2&&factory.tracks.get(1).started);
         player.stop();
-        await(()->factory.tracks.get(0).released&&factory.tracks.get(1).released);
+        await(()->!player.isPlaying());
         assertTrue(factory.tracks.get(0).stopped);assertTrue(factory.tracks.get(1).stopped);
-        player.release();player.play(sample(48));Thread.sleep(20L);assertEquals(2,factory.tracks.size());
+        player.release();assertTrue(factory.tracks.get(0).released);assertTrue(factory.tracks.get(1).released);player.play(sample(48));Thread.sleep(20L);assertEquals(2,factory.tracks.size());
     }
 
     @Test public void audioTrackWriteErrorsAreReported()throws Exception{

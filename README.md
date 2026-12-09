@@ -4,8 +4,8 @@ Android 节拍测速与循环鼓机，包名 `com.iqonli.ezbpm`。现有 UI 已�
 
 ## 点击测速
 
-- Normal：使用最近最多 7 个有效间隔的中位数计算 BPM。
-- Swing：将相邻两个 subdivision 间隔合并为一拍，再对最近最多 4 个拍长取中位数。
+- Normal：使用最近最多 16 个有效拍间隔的中位数计算 BPM。
+- Swing：将相邻两个 subdivision 间隔合并为一拍，再对最近最多 16 个完整拍长取中位数。
 - 最小有效点击间隔 100 ms；间隔超过 3 秒重新开始采样；相对当前基准偏差超过 20% 时清空旧窗口。
 - 切换 Normal/Swing 或 Reset 后重新采样。
 
@@ -14,7 +14,10 @@ Android 节拍测速与循环鼓机，包名 `com.iqonli.ezbpm`。现有 UI 已�
 - 默认 8 种可播放内置音色：Kick、Snare、Closed hat、Open hat、Clap、Rim、Tom、Shaker。
 - 顶部 1–8 入口可导入/替换音频。使用系统 MediaExtractor/MediaCodec 解码，统一为 48 kHz 单声道浮点 PCM；播放时转换为 48 kHz 双声道 PCM16。
 - 单个导入音色最多使用前 15 秒。解码在后台执行，解码后的 PCM 缓存于应用私有目录；应用重启后优先加载缓存。
-- PLAY 选择音色。AWAIT 启动后立即执行下一张卡；BLOCK 等待当前音色播放完成。
+- 首次安装的默认循环为 PLAY 1/AWAIT、WAIT 120 BPM 1/1。
+- PLAY 卡片选择音色时会异步试听一次；点击播放/暂停控制即可中止试听。AWAIT 启动后立即执行下一张卡；BLOCK 等待当前音色播放完成。
+- 顶部音色按钮点击导入，长按恢复对应内置音色。播放时按钮背景按该槽位实际 PCM 分量的 10 ms RMS 响度变暗，文字始终使用背景反色。
+- 卡片拖动柄按 AudioTrack 实际播放位置显示单轮进度：未播放为原色、播放中自上而下填充绿色、播放完毕全绿。
 - WAIT 支持 BPM/ms、小数数值和小数分子/分母。BPM 时长为 `60000 / BPM × n / m`；ms 时长为 `value × n / m`。
 
 ## 循环与播放
@@ -27,7 +30,7 @@ Android 节拍测速与循环鼓机，包名 `com.iqonli.ezbpm`。现有 UI 已�
 
 ## 工程保存
 
-本地保存卡片顺序、卡片类型、音色索引、AWAIT/BLOCK、WAIT 参数、音色名称与 URI、Normal/Swing 和热渲染/锁定状态。导入音色的解码 PCM 保存在应用私有缓存中，不依赖原文件一直可访问。
+本地保存卡片顺序、卡片类型、音色索引、AWAIT/BLOCK、WAIT 参数、PLAY/WAIT 独立的新建记忆、音色名称与 URI、Normal/Swing 和热渲染/锁定状态。导入音色的解码 PCM 保存在应用私有缓存中，不依赖原文件一直可访问。
 
 ## 构建与测试
 

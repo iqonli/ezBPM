@@ -8,6 +8,8 @@ import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.TextView;
 import android.graphics.Color;
+import android.graphics.drawable.ClipDrawable;
+import androidx.recyclerview.widget.RecyclerView;
 import android.net.Uri;
 import java.io.*;
 import java.nio.*;
@@ -115,7 +117,7 @@ public final class BackendInstrumentation extends Instrumentation {
                 check("ms".equals(member(wait,"unit"))&&"275".equals(member(wait,"value"))
                         &&"0.66".equals(member(wait,"numerator"))&&"1".equals(member(wait,"denominator")),"WAIT memory did not persist");
                 set(restored,"playMemory",null);set(restored,"waitMemory",null);invoke(restored,"saveProjectNow");
-                TextView[] tabs=(TextView[])field(restored,"tabs");tabs[1].getParent().performClick();
+                TextView[] tabs=(TextView[])field(restored,"tabs");((View)tabs[1].getParent()).performClick();
             });
             AtomicReference<View> choice=new AtomicReference<>();
             runOnMainSync(()->choice.set(findDescription(restored.getWindow().getDecorView(),"PLAY 音色 2")));

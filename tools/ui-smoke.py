@@ -5,6 +5,7 @@ Run after installing a debug APK on an Android device/emulator:
 The script checks UI state and AudioTrack start/pause integration; it cannot verify
 what the speaker physically sounds like.
 """
+import json
 import re
 import subprocess
 import time
@@ -100,20 +101,28 @@ wait_text("Swing")
 tap_text("Swing")
 wait_text("Normal")
 
-# Drum page: validate the initial 1/3 and 2/3 waits.
+# First install creates exactly PLAY 1/AWAIT and WAIT 120 BPM 1/1.
 tap_text("鼓机")
-wait_text("= 181.62 ms")
-# The last card can be virtualized below a small emulator viewport.
-if find_text("= 363.24 ms") is None:
-    adb("shell", "input", "swipe", "540", "1600", "540", "1000", "300")
-    time.sleep(.4)
-    wait_text("= 363.24 ms")
-    tap_text("点击测速")
-    tap_text("鼓机")
+wait_text("= 500.00 ms")
 for sample in "12345678":
     if find_text(sample) is None:
         raise AssertionError(f"Missing sample slot {sample}")
 screenshot("03-drum")
+
+# Selecting a PLAY sample is a one-shot AWAIT audition; transport stops it before loop playback.
+tap_desc("PLAY 音色 2")
+tap_text("Play loop")
+wait_text("暂停")
+tap_text("暂停")
+wait_text("Play loop")
+
+# The top sample bank uses a native long-press action to restore the built-in slot.
+sample_one = find_desc("音色 1，Kick，点击导入，长按恢复内置音色")
+x, y = bounds(sample_one)
+adb("shell", "input", "swipe", str(x), str(y), str(x), str(y), "1000")
+time.sleep(.4)
+if find_desc("音色 1，Kick，点击导入，长按恢复内置音色") is None:
+    raise AssertionError("Long-press sample reset changed or lost the built-in slot")
 
 # Exercise AWAIT/BLOCK state transitions.
 tap_text("AWAIT")
@@ -127,7 +136,7 @@ wait_text("锁定")
 tap_text("Play loop")
 wait_text("暂停")
 assert_enabled(find_text("AWAIT"), False)
-assert_enabled(find_desc("音色 1，Kick，点击加载音频"), False)
+assert_enabled(find_desc("音色 1，Kick，点击导入，长按恢复内置音色"), False)
 screenshot("04-locked-playing")
 tap_text("暂停")
 wait_text("Play loop")
@@ -167,7 +176,45 @@ if after != before:
     raise AssertionError(f"Card persistence mismatch: before={before}, after={after}")
 screenshot("06-restored")
 
+# Copy-drag must leave the dragged card at its original index and append only the duplicate.
+def saved_cards():
+    raw = adb("shell", "run-as", "com.iqonli.ezbpm", "cat", "shared_prefs/ezbpm_project.xml")
+    root = ET.fromstring(raw)
+    value = root.find(".//string[@name='project_json']")
+    if value is None or not value.text:
+        raise AssertionError("ProjectStore snapshot missing")
+    return json.loads(value.text)["cards"]
+
+before_cards = saved_cards()
+if len(before_cards) != 3:
+    raise AssertionError(f"Expected 3 cards before copy test, got {len(before_cards)}")
+original = before_cards[-1]
+handle = find_desc(f"WAIT，卡片 {original['id']}")
+if handle is None:
+    adb("shell", "input", "swipe", "540", "1600", "540", "900", "300")
+    time.sleep(.4)
+    handle = find_desc(f"WAIT，卡片 {original['id']}")
+if handle is None:
+    raise AssertionError("Third card drag handle not visible")
+target = find_desc("音色 8，Shaker，点击导入，长按恢复内置音色")
+if target is None:
+    raise AssertionError("Copy drop target is not visible")
+x1, y1 = bounds(handle)
+x2, y2 = bounds(target)
+adb("shell", "input", "swipe", str(x1), str(y1), str(x2), str(y2), "800")
+time.sleep(1)
+after_cards = saved_cards()
+before_ids = [card["id"] for card in before_cards]
+after_ids = [card["id"] for card in after_cards]
+if after_ids[:len(before_ids)] != before_ids or len(after_ids) != len(before_ids) + 1:
+    raise AssertionError(f"Copy changed original order instead of restoring it: before={before_ids}, after={after_ids}")
+if after_cards[-1]["id"] == original["id"]:
+    raise AssertionError("Copy did not append a new card")
+for key, value in original.items():
+    if key != "id" and after_cards[-1].get(key) != value:
+        raise AssertionError(f"Copied card field mismatch: {key}")
+
 (OUT / "result.txt").write_text(
-    "PASS: TAP, mode reset, WAIT timing, eight slots, AWAIT/BLOCK, "
-    "locked editing, hot-render editing, playback state, project persistence\n"
+    "PASS: TAP, default loop, sample audition/reset, AWAIT/BLOCK, "
+    "locked/hot rendering, playback, persistence and copy restores original card order\n"
 )

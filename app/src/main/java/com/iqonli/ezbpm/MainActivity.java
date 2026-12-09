@@ -46,6 +46,7 @@ import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.ScrollView;
 import android.widget.LinearLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -64,6 +65,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import androidx.recyclerview.widget.ItemTouchHelper;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
@@ -79,9 +81,9 @@ public class MainActivity extends Activity {
     private static final int HAPTIC_BUTTON = 0, HAPTIC_TOGGLE = 1, HAPTIC_ACTION = 2;
     private static final int HAPTIC_CONFIRM = 3, HAPTIC_DELETE = 4, HAPTIC_TAP = 5, HAPTIC_LONG_PRESS = 6;
     private final ArrayList<CardItem> cards = new ArrayList<>();
-    private final String[] samples = {"Kick", "Clap", "Snare", "Chat", "Open hat", "Hi-hat", "Ride", "Crash"};
-    private final boolean[] sampleBuiltIn = {true, true, true, true, true, true, true, true};
-    private final File[] sampleSourceFiles = new File[8];
+    private String[] samples = {"Kick", "Clap", "Snare", "Chat", "Open hat", "Hi-hat", "Ride", "Crash"};
+    private boolean[] sampleBuiltIn = {true, true, true, true, true, true, true, true};
+    private File[] sampleSourceFiles = new File[8];
     private long nextId = 1;
     private boolean drumPage, swing, locked, playing;
     private int importing = -1, taps;
@@ -95,18 +97,18 @@ public class MainActivity extends Activity {
     private RecyclerView list;
     private CardAdapter adapter;
     private Button renderButton, playButton;
-    private final Button[] sampleButtons = new Button[8];
+    private Button[] sampleButtons = new Button[8];
     private ImageButton addButton, loopEditorButton;
     private boolean multiSelectMode;
     private final Set<Long> selectedCardIds = new HashSet<>();
 
     // Backend state. These fields do not create or restyle any views.
-    private final String[] sampleUris = new String[8];
-    private final AtomicIntegerArray sampleLoadGeneration = new AtomicIntegerArray(8);
+    private String[] sampleUris = new String[8];
+    private AtomicIntegerArray sampleLoadGeneration = new AtomicIntegerArray(8);
     private CardItem playMemory, waitMemory;
     private SamplePreviewPlayer previewPlayer;
-    private final float[] sampleLevels = new float[8];
-    private final int[] sampleShades = {-1,-1,-1,-1,-1,-1,-1,-1};
+    private float[] sampleLevels = new float[8];
+    private int[] sampleShades = {-1,-1,-1,-1,-1,-1,-1,-1};
     private final Choreographer.FrameCallback visualFrameCallback = new Choreographer.FrameCallback() {
         @Override public void doFrame(long frameTimeNanos) {
             if (!playing || !drumPage || isFinishing() || isDestroyed()) return;
@@ -136,21 +138,26 @@ public class MainActivity extends Activity {
 
     private static class CardItem {
         long id;
-        boolean play;
-        int sample = 0;
-        boolean block;
+        boolean play, block, vibration;
+        ArrayList<Integer> samples = new ArrayList<>(Collections.singletonList(0));
         String unit = "BPM", value = "120", numerator = "1", denominator = "1";
         CardItem(long id, boolean play) { this.id = id; this.play = play; }
         Bundle save() {
             Bundle b = new Bundle();
-            b.putLong("id", id); b.putBoolean("play", play); b.putInt("sample", sample);
-            b.putBoolean("block", block); b.putString("unit", unit); b.putString("value", value);
+            b.putLong("id", id); b.putBoolean("play", play);
+            b.putIntegerArrayList("sampleIndices", new ArrayList<>(samples));
+            b.putBoolean("block", block); b.putBoolean("vibration", vibration);
+            b.putString("unit", unit); b.putString("value", value);
             b.putString("n", numerator); b.putString("d", denominator); return b;
         }
         static CardItem restore(Bundle b) {
             CardItem c = new CardItem(b.getLong("id"), b.getBoolean("play"));
-            c.sample = b.getInt("sample"); c.block = b.getBoolean("block");
-            c.unit = b.getString("unit", "BPM"); c.value = b.getString("value", "110.12");
+            ArrayList<Integer> saved = b.getIntegerArrayList("sampleIndices");
+            if (saved != null) c.samples = new ArrayList<>(saved);
+            else c.samples = new ArrayList<>(Collections.singletonList(b.getInt("sample", 0)));
+            if (c.samples.isEmpty()) c.samples.add(0);
+            c.block = b.getBoolean("block"); c.vibration = b.getBoolean("vibration", false);
+            c.unit = b.getString("unit", "BPM"); c.value = b.getString("value", "120");
             c.numerator = b.getString("n", "1"); c.denominator = b.getString("d", "1"); return c;
         }
     }
@@ -203,11 +210,11 @@ public class MainActivity extends Activity {
             nextId = state.getLong("nextId", 1L);
             if (state.containsKey("bpm")) stableBpm = state.getDouble("bpm");
             String[] savedSamples = state.getStringArray("samples");
-            if (savedSamples != null) System.arraycopy(savedSamples, 0, samples, 0, Math.min(8, savedSamples.length));
+            if (savedSamples != null) { resizeSampleBank(savedSamples.length); System.arraycopy(savedSamples, 0, samples, 0, savedSamples.length); }
             String[] savedUris = state.getStringArray("sampleUris");
-            if (savedUris != null) System.arraycopy(savedUris, 0, sampleUris, 0, Math.min(8, savedUris.length));
+            if (savedUris != null) { resizeSampleBank(savedUris.length); System.arraycopy(savedUris, 0, sampleUris, 0, savedUris.length); }
             boolean[] savedBuiltIn = state.getBooleanArray("sampleBuiltIn");
-            if (savedBuiltIn != null) System.arraycopy(savedBuiltIn, 0, sampleBuiltIn, 0, Math.min(8, savedBuiltIn.length));
+            if (savedBuiltIn != null) { resizeSampleBank(savedBuiltIn.length); System.arraycopy(savedBuiltIn, 0, sampleBuiltIn, 0, savedBuiltIn.length); }
             ArrayList<Bundle> saved = state.getParcelableArrayList("cards");
             if (saved != null) for (Bundle b : saved) cards.add(CardItem.restore(b));
             Bundle savedPlayMemory = state.getBundle("playMemory");
@@ -235,6 +242,34 @@ public class MainActivity extends Activity {
         out.putParcelableArrayList("cards", saved);
         if (playMemory != null) out.putBundle("playMemory", playMemory.save());
         if (waitMemory != null) out.putBundle("waitMemory", waitMemory.save());
+    }
+
+    private void resizeSampleBank(int size) {
+        if (size <= samples.length) return;
+        int old = samples.length;
+        samples = Arrays.copyOf(samples, size);
+        sampleBuiltIn = Arrays.copyOf(sampleBuiltIn, size);
+        sampleSourceFiles = Arrays.copyOf(sampleSourceFiles, size);
+        sampleUris = Arrays.copyOf(sampleUris, size);
+        sampleButtons = Arrays.copyOf(sampleButtons, size);
+        pcmSamples = Arrays.copyOf(pcmSamples, size);
+        sampleLevels = Arrays.copyOf(sampleLevels, size);
+        sampleShades = Arrays.copyOf(sampleShades, size);
+        Arrays.fill(sampleShades, old, size, -1);
+        AtomicIntegerArray generations = new AtomicIntegerArray(size);
+        for (int i = 0; i < old; i++) generations.set(i, sampleLoadGeneration.get(i));
+        sampleLoadGeneration = generations;
+        for (int i = old; i < size; i++) samples[i] = "Sample " + (i + 1);
+    }
+
+    private void addSampleSlot() {
+        if (!editable()) return;
+        int slot = samples.length;
+        resizeSampleBank(slot + 1);
+        sampleBuiltIn[slot] = false;
+        saveProjectNow();
+        renderPage();
+        chooseSampleFile(slot);
     }
 
     private boolean compact() { return getResources().getConfiguration().screenHeightDp < 480; }

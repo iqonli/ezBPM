@@ -736,6 +736,8 @@ public class MainActivity extends Activity {
         long id=draggedId;int action=releaseAction;int original=dragOriginalPosition;
         RecyclerView.ViewHolder owner=dragOwner;
         clearDragViews();
+        if(action==1)performHaptic(getWindow().getDecorView(), HAPTIC_DELETE);
+        else if(action==2)performHaptic(getWindow().getDecorView(), HAPTIC_ACTION);
         if(action==1&&owner!=null)owner.itemView.setAlpha(0f);
         list.post(()->{
             int position=-1;for(int i=0;i<cards.size();i++)if(cards.get(i).id==id){position=i;break;}

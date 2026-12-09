@@ -35,13 +35,13 @@ public class LoopFormatCodecTest {
                 + "{ \"TYPE\" : \"WAIT\", \"VALUE\" : 120.000, \"UNIT\" : \"BPM\", "
                 + "\"NUMERATOR\" : 2.0, \"DENOMINATOR\" : 4.00 } ]";
         String text = LoopFormatCodec.convert(source);
-        assertEquals("play,await,1\\nwait,120,bpm,2,4", text);
+        assertEquals("play,await,1\nwait,120,bpm,2,4", text);
 
         String canonical = LoopFormatCodec.convert(text);
-        assertTrue(canonical.startsWith("[\\n  {"));
-        assertTrue(canonical.contains("\\\"value\\\": 120"));
-        assertTrue(canonical.contains("\\\"numerator\\\": 2"));
-        assertTrue(canonical.contains("\\\"denominator\\\": 4"));
+        assertTrue(canonical.startsWith("[\n  {"));
+        assertTrue(canonical.contains("\"value\": 120"));
+        assertTrue(canonical.contains("\"numerator\": 2"));
+        assertTrue(canonical.contains("\"denominator\": 4"));
         assertEquals(canonical, LoopFormatCodec.toJson(LoopFormatCodec.parse(canonical).commands));
     }
 

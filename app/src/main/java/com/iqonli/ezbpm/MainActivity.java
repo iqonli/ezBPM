@@ -92,6 +92,7 @@ public class MainActivity extends Activity {
     private Runnable saveTask;
     private boolean startPending;
     private boolean hotRenderInFlight;
+    private boolean renderPlanInvalid;
 
     private static class CardItem {
         long id;
@@ -935,7 +936,7 @@ public class MainActivity extends Activity {
             return;
         }
         if (loopPlayer.isPaused()) {
-            if (hotRenderTask != null || hotRenderInFlight) {
+            if (renderPlanInvalid || hotRenderTask != null || hotRenderInFlight) {
                 if (hotRenderTask != null) mainHandler.removeCallbacks(hotRenderTask);
                 hotRenderTask = null;
                 hotRenderInFlight = false;
@@ -981,6 +982,7 @@ public class MainActivity extends Activity {
                 if (isFinishing() || isDestroyed() || generation != renderGeneration.get()) return;
                 if (startWhenReady) startPending = false;
                 else hotRenderInFlight = false;
+                renderPlanInvalid = result == null;
                 if (result == null) {
                     if (startWhenReady) {
                         playing = false;
@@ -1015,6 +1017,7 @@ public class MainActivity extends Activity {
         renderGeneration.incrementAndGet();
         startPending = false;
         hotRenderInFlight = false;
+        renderPlanInvalid = false;
         if (mainHandler != null) {
             if (hotRenderTask != null) mainHandler.removeCallbacks(hotRenderTask);
             if (saveTask != null) mainHandler.removeCallbacks(saveTask);

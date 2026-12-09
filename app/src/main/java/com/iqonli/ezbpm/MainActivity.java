@@ -398,17 +398,20 @@ public class MainActivity extends Activity {
     }
 
     private boolean editable() { return !(locked && playing); }
+    private void updateSampleButtonInteraction() {
+        for (Button sample : sampleButtons) if (sample != null) {
+            sample.setEnabled(true);
+            sample.setClickable(editable());
+            sample.setLongClickable(editable());
+        }
+    }
     private void updatePlayback() {
         if (playButton != null) {
             playButton.setText(playing ? "暂停" : "Play loop");
             playIcon(playButton);
         }
         if (renderButton != null) renderButton.setEnabled(!playing);
-        for (Button sample : sampleButtons) if (sample != null) {
-            sample.setEnabled(true);
-            sample.setClickable(editable());
-            sample.setLongClickable(editable());
-        }
+        updateSampleButtonInteraction();
         if (addButton != null) {
             addButton.setEnabled(editable());
             addButton.setAlpha(editable() ? 1f : .4f);

@@ -136,10 +136,10 @@ public final class BackendInstrumentation extends Instrumentation {
                     AtomicBoolean changed=new AtomicBoolean();
                     runOnMainSync(()->{
                         invoke(restored,"updatePlaybackVisuals");
-                        int color=bankButtons[0].getBackgroundTintList().getDefaultColor();
+                        int color=bankButtons[1].getBackgroundTintList().getDefaultColor();
                         float[] levels=(float[])field(restored,"sampleLevels");
                         LoopPlaybackEngine.PlaybackPosition position=((LoopAudioPlayer)field(restored,"loopPlayer")).getPlaybackPosition();
-                        meterState.set("color="+Color.red(color)+", level0="+levels[0]+", position="+(position==null?"null":position.frame+"/"+position.loop.frameCount));
+                        meterState.set("color="+Color.red(color)+", level1="+levels[1]+", position="+(position==null?"null":position.frame+"/"+position.loop.frameCount));
                         changed.set(Color.red(color)<238);
                     });
                     return changed.get();
@@ -148,9 +148,9 @@ public final class BackendInstrumentation extends Instrumentation {
                 throw new AssertionError("actual PCM meter did not darken sample 1: "+meterState.get(),error);
             }
             runOnMainSync(()->{
-                int bg=bankButtons[0].getBackgroundTintList().getDefaultColor();
+                int bg=bankButtons[1].getBackgroundTintList().getDefaultColor();
                 int expected=Color.rgb(255-Color.red(bg),255-Color.green(bg),255-Color.blue(bg));
-                check(bankButtons[0].getCurrentTextColor()==expected,"sample meter text must be background inverse");
+                check(bankButtons[1].getCurrentTextColor()==expected,"sample meter text must be background inverse");
                 Object list=field(restored,"list");
                 RecyclerView recycler=(RecyclerView)list;
                 RecyclerView.ViewHolder holder=recycler.findViewHolderForAdapterPosition(0);

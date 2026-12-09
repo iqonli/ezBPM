@@ -1,0 +1,155 @@
+package com.iqonli.ezbpm;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/** Deterministic tap-tempo estimator. All timestamps are monotonic milliseconds. */
+public final class TapTempoEngine {
+    public enum Mode { NORMAL, SWING }
+
+    public static final long MIN_INTERVAL_MS = 100L;
+    public static final long IDLE_RESET_MS = 3000L;
+    public static final double TEMPO_CHANGE_RATIO = 0.20;
+
+    private Mode mode = Mode.NORMAL;
+    private long lastTapMs = Long.MIN_VALUE;
+    private int acceptedTaps;
+    private double bpm = Double.NaN;
+    private final ArrayDeque<Double> normalIntervals = new ArrayDeque<>();
+    private final ArrayDeque<Double> swingBeatLengths = new ArrayDeque<>();
+    private Double pendingSwingInterval;
+
+    public synchronized Result tap(long timestampMs) {
+        if (lastTapMs == Long.MIN_VALUE || timestampMs <= lastTapMs) {
+            clearMeasurements();
+            lastTapMs = timestampMs;
+            acceptedTaps = 1;
+            return result(false, false);
+        }
+
+        long delta = timestampMs - lastTapMs;
+        if (delta > IDLE_RESET_MS) {
+            clearMeasurements();
+            lastTapMs = timestampMs;
+            acceptedTaps = 1;
+            return result(true, false);
+        }
+        if (delta < MIN_INTERVAL_MS) {
+            // Ignore accidental double taps without moving the reference timestamp.
+            return result(false, false);
+        }
+
+        lastTapMs = timestampMs;
+        acceptedTaps++;
+        boolean tempoReset = mode == Mode.NORMAL
+                ? addNormalInterval((double) delta)
+                : addSwingInterval((double) delta);
+        return result(tempoReset, false);
+    }
+
+    public synchronized void setMode(Mode newMode) {
+        if (newMode == null) throw new IllegalArgumentException("Mode is required");
+        if (mode != newMode) {
+            mode = newMode;
+            reset();
+        }
+    }
+
+    public synchronized Mode getMode() {
+        return mode;
+    }
+
+    public synchronized void reset() {
+        lastTapMs = Long.MIN_VALUE;
+        acceptedTaps = 0;
+        clearMeasurements();
+    }
+
+    public synchronized double getBpm() {
+        return bpm;
+    }
+
+    private boolean addNormalInterval(double interval) {
+        boolean changed = !normalIntervals.isEmpty()
+                && deviates(interval, median(normalIntervals), TEMPO_CHANGE_RATIO);
+        if (changed) normalIntervals.clear();
+        normalIntervals.addLast(interval);
+        while (normalIntervals.size() > 7) normalIntervals.removeFirst();
+
+        bpm = normalIntervals.size() >= 2
+                ? 60000.0 / median(normalIntervals)
+                : Double.NaN;
+        return changed;
+    }
+
+    private boolean addSwingInterval(double interval) {
+        if (pendingSwingInterval == null) {
+            pendingSwingInterval = interval;
+            return false;
+        }
+
+        double beatLength = pendingSwingInterval + interval;
+        pendingSwingInterval = null;
+        boolean changed = !swingBeatLengths.isEmpty()
+                && deviates(beatLength, median(swingBeatLengths), TEMPO_CHANGE_RATIO);
+        if (changed) swingBeatLengths.clear();
+        swingBeatLengths.addLast(beatLength);
+        while (swingBeatLengths.size() > 4) swingBeatLengths.removeFirst();
+
+        bpm = swingBeatLengths.size() >= 2
+                ? 60000.0 / median(swingBeatLengths)
+                : Double.NaN;
+        return changed;
+    }
+
+    private void clearMeasurements() {
+        normalIntervals.clear();
+        swingBeatLengths.clear();
+        pendingSwingInterval = null;
+        bpm = Double.NaN;
+    }
+
+    private Result result(boolean tempoReset, boolean ignored) {
+        int intervals = mode == Mode.NORMAL
+                ? normalIntervals.size()
+                : swingBeatLengths.size() * 2 + (pendingSwingInterval == null ? 0 : 1);
+        return new Result(mode, bpm, acceptedTaps, intervals, tempoReset);
+    }
+
+    private static boolean deviates(double value, double baseline, double threshold) {
+        return baseline > 0 && Math.abs(value - baseline) / baseline > threshold;
+    }
+
+    private static double median(Iterable<Double> values) {
+        List<Double> sorted = new ArrayList<>();
+        for (Double value : values) sorted.add(value);
+        Collections.sort(sorted);
+        int middle = sorted.size() / 2;
+        return sorted.size() % 2 == 0
+                ? (sorted.get(middle - 1) + sorted.get(middle)) / 2.0
+                : sorted.get(middle);
+    }
+
+    public static final class Result {
+        public final Mode mode;
+        public final double bpm;
+        public final int acceptedTaps;
+        public final int intervalCount;
+        public final boolean tempoReset;
+
+        private Result(Mode mode, double bpm, int acceptedTaps,
+                       int intervalCount, boolean tempoReset) {
+            this.mode = mode;
+            this.bpm = bpm;
+            this.acceptedTaps = acceptedTaps;
+            this.intervalCount = intervalCount;
+            this.tempoReset = tempoReset;
+        }
+
+        public boolean isStable() {
+            return Double.isFinite(bpm) && bpm > 0;
+        }
+    }
+}

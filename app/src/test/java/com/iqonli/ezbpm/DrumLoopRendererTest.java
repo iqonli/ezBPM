@@ -1,0 +1,97 @@
+package com.iqonli.ezbpm;
+
+import org.junit.Test;
+import java.util.Arrays;
+import java.util.Collections;
+import static org.junit.Assert.*;
+
+public class DrumLoopRendererTest {
+    private PcmSample[] bank(float[] sample) {
+        PcmSample[] bank = new PcmSample[8];
+        for (int i = 0; i < 8; i++) bank[i] = new PcmSample(sample, "test");
+        return bank;
+    }
+
+    private DrumLoopRenderer.Card play(int sample, boolean block) {
+        return new DrumLoopRenderer.Card(true, sample, block, "BPM", "120", "1", "1");
+    }
+
+    private DrumLoopRenderer.Card waitMs(String value, String n, String d) {
+        return new DrumLoopRenderer.Card(false, 0, false, "ms", value, n, d);
+    }
+
+    @Test public void waitDurationUsesBpmAndFraction() {
+        DrumLoopRenderer.Card bpm = new DrumLoopRenderer.Card(false,0,false,"BPM","110.12","1","3");
+        DrumLoopRenderer.Card ms = waitMs("250","0.66","1");
+        assertEquals(181.62, DrumLoopRenderer.waitDurationMs(bpm), 0.01);
+        assertEquals(165.0, DrumLoopRenderer.waitDurationMs(ms), 0.0001);
+    }
+
+    @Test public void awaitDoesNotAdvanceAndBlockAdvancesBySampleFrames() {
+        PcmSample[] samples = bank(new float[]{0.5f,0.5f,0.5f,0.5f});
+        DrumLoopRenderer.RenderedLoop awaitLoop = DrumLoopRenderer.render(
+                Arrays.asList(play(0,false), waitMs("1","1","1")), samples);
+        DrumLoopRenderer.RenderedLoop blockLoop = DrumLoopRenderer.render(
+                Arrays.asList(play(0,true), waitMs("1","1","1")), samples);
+        assertEquals(48, awaitLoop.frameCount);
+        assertEquals(52, blockLoop.frameCount);
+    }
+
+    @Test public void asyncTailWrapsIntoBeginningOfLoop() {
+        float[] sample = new float[16];
+        Arrays.fill(sample, 0.1f);
+        DrumLoopRenderer.RenderedLoop loop = DrumLoopRenderer.render(
+                Arrays.asList(waitMs("0.8333333333","1","1"), play(0,false)), bank(sample));
+        assertEquals(40, loop.frameCount);
+        assertEquals(0.085f, loop.mono[0], 0.0001f);
+        assertEquals(0.085f, loop.mono[7], 0.0001f);
+        assertEquals(0.0f, loop.mono[8], 0.0001f);
+        assertEquals(0.085f, loop.mono[39], 0.0001f);
+    }
+
+    @Test public void eventsAtSameTimeAreMixedAndPeakLimited() {
+        PcmSample[] samples = bank(new float[]{0.9f,0.9f,0.9f,0.9f});
+        DrumLoopRenderer.RenderedLoop loop = DrumLoopRenderer.render(
+                Arrays.asList(play(0,false),play(1,false),waitMs("1","1","1")), samples);
+        for (float value : loop.mono) assertTrue(value <= 0.98001f && value >= -0.98001f);
+        assertTrue(loop.mono[0] > 0.9f);
+    }
+
+    @Test public void longAsyncSampleIsFoldedAcrossMultipleCycles() {
+        float[] sample = new float[100];
+        Arrays.fill(sample, 0.1f);
+        DrumLoopRenderer.RenderedLoop loop = DrumLoopRenderer.render(
+                Arrays.asList(waitMs("1","1","1"),play(0,false)), bank(sample));
+        assertEquals(48, loop.frameCount);
+        assertEquals(0.17f, loop.mono[0], 0.0001f); // two folded frames, each at 0.085
+        assertEquals(0.17f, loop.mono[3], 0.0001f);
+        assertEquals(0.085f, loop.mono[4], 0.0001f);
+    }
+
+    @Test public void invalidPlansAreRejected() {
+        PcmSample[] samples = bank(new float[]{0.1f,0.1f});
+        try {
+            DrumLoopRenderer.render(Collections.emptyList(), samples);
+            fail("empty plan must fail");
+        } catch (IllegalArgumentException expected) { }
+        try {
+            DrumLoopRenderer.render(Collections.singletonList(waitMs("100","1","0")), samples);
+            fail("zero denominator must fail");
+        } catch (IllegalArgumentException expected) { }
+        try {
+            DrumLoopRenderer.render(Collections.singletonList(waitMs("0","1","1")), samples);
+            fail("zero duration must fail");
+        } catch (IllegalArgumentException expected) { }
+        try {
+            DrumLoopRenderer.render(Collections.singletonList(waitMs("121000","1","1")), samples);
+            fail("overlong loop must fail");
+        } catch (IllegalArgumentException expected) { }
+    }
+
+    @Test public void zeroNumeratorIsAllowedOnlyWhenOtherCardsGiveLoopLength() {
+        PcmSample[] samples = bank(new float[]{0.1f,0.1f});
+        DrumLoopRenderer.RenderedLoop loop = DrumLoopRenderer.render(
+                Arrays.asList(waitMs("500","0","1"),waitMs("1","1","1")), samples);
+        assertEquals(48, loop.frameCount);
+    }
+}

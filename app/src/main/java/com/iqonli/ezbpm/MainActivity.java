@@ -419,19 +419,29 @@ public class MainActivity extends Activity {
         LinearLayout strip = compact() ? row() : column();
         strip.setBackgroundColor(WHITE); body.addView(strip); dragTargets=strip;
         LinearLayout bank = column(); bank.setPadding(dp(12), dp(10), dp(12), dp(8)); bank.setBackgroundColor(WHITE);
-        TextView bankTitle = label("音色", 13, MUTED); bankTitle.setPadding(dp(4), 0, 0, 0);
+        TextView bankTitle = label("Samples", 13, MUTED); bankTitle.setPadding(dp(4), 0, 0, 0);
         bank.addView(bankTitle, lp(-1, 24));
+        sampleButtons = new Button[samples.length];
+        HorizontalScrollView sampleScroll = new HorizontalScrollView(this);
+        sampleScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout sampleRow = row();
-        for (int i = 0; i < 8; i++) {
+        for (int i = 0; i < samples.length; i++) {
             final int sample = i;
-            Button b = button(String.valueOf(i + 1), false); sampleButtons[i] = b; b.setTextSize(17); b.setPadding(0, 0, 0, 0);
+            Button b = button(String.valueOf(i + 1), false);
+            sampleButtons[i] = b; b.setTextSize(17); b.setPadding(0, 0, 0, 0);
             installHaptics(b, HAPTIC_ACTION);
-            b.setContentDescription("音色 " + (i + 1) + "，" + samples[i] + "，点击导入，长按恢复内置音色");
-            sampleRow.addView(b, lp(0, 48, 1));
+            b.setContentDescription("Sample " + (i + 1) + ", " + samples[i] + ", tap to import, hold to reset");
+            sampleRow.addView(b, samples.length <= 8 ? lp(0, 48, 1) : lp(48, 48));
             b.setOnClickListener(v -> { if (editable()) chooseSampleFile(sample); });
             b.setOnLongClickListener(v -> { if (editable()) { performHaptic(v, HAPTIC_LONG_PRESS); resetSample(sample); } return true; });
         }
-        bank.addView(sampleRow); strip.addView(bank, compact() ? lp(0, -2, 1) : lp(-1, -2));
+        Button addSample = button("+", false);
+        addSample.setContentDescription("Add Sample slot");
+        addSample.setOnClickListener(v -> { performHaptic(v, HAPTIC_ACTION); addSampleSlot(); });
+        sampleRow.addView(addSample, lp(48, 48));
+        sampleScroll.addView(sampleRow, new HorizontalScrollView.LayoutParams(-2, -2));
+        bank.addView(sampleScroll, lp(-1, 48));
+        strip.addView(bank, compact() ? lp(0, -2, 1) : lp(-1, -2));
         if (!compact()) divider(strip);
 
         LinearLayout transport = column(); transport.setPadding(dp(12), dp(8), dp(12), dp(10)); transport.setBackgroundColor(WHITE);
@@ -841,63 +851,88 @@ public class MainActivity extends Activity {
     }
 
     private void buildPlay(LinearLayout card, CardItem item) {
-        LinearLayout samplesRow=column(); ArrayList<Button> choices=new ArrayList<>();
-        for(int y=0;y<2;y++) {
-            LinearLayout line=row();
-            for(int x=0;x<4;x++) {
-                final int n=y*4+x; Button b=button(""+(n+1),item.sample==n);b.setTextSize(17);b.setPadding(0,0,0,0);
+        LinearLayout samplesGrid = column();
+        ArrayList<Button> choices = new ArrayList<>();
+        int columns = 4;
+        int rows = Math.max(1, (samples.length + columns - 1) / columns);
+        for (int y = 0; y < rows; y++) {
+            LinearLayout line = row();
+            for (int x = 0; x < columns; x++) {
+                final int n = y * columns + x;
+                if (n >= samples.length) {
+                    line.addView(new View(this), lp(0, 48, 1));
+                    continue;
+                }
+                boolean selected = item.samples.contains(n);
+                Button b = button(String.valueOf(n + 1), selected);
+                b.setTextSize(17); b.setPadding(0, 0, 0, 0);
+                updatePlaySampleButton(b, selected, item.vibration);
                 installHaptics(b, HAPTIC_TOGGLE);
-                b.setContentDescription("PLAY 音色 " + (n + 1));
-                choices.add(b); line.addView(b,lp(0,48,1));
-                b.setOnClickListener(v->{
-                    if(!editable())return; item.sample=n;
-                    for(int i=0;i<choices.size();i++){
-                        Button choice=choices.get(i);boolean selected=i==n;
-                        choice.setTextColor(selected?WHITE:FG);
-                        choice.setBackgroundTintList(ColorStateList.valueOf(selected?ACCENT:0xFFEEEEEE));
-                    }
+                b.setContentDescription("PLAY Sample " + (n + 1));
+                choices.add(b); line.addView(b, lp(0, 48, 1));
+                b.setOnClickListener(v -> {
+                    if (!editable()) return;
+                    if (!item.samples.remove(Integer.valueOf(n))) item.samples.add(n);
+                    Collections.sort(item.samples);
+                    updatePlaySampleButtons(item, choices);
                     rememberCard(item);
                     playSamplePreview(n);
                     onProjectEdited();
                 });
+                b.setOnLongClickListener(v -> {
+                    if (!editable()) return true;
+                    item.vibration = !item.vibration;
+                    updatePlaySampleButtons(item, choices);
+                    performHaptic(v, HAPTIC_LONG_PRESS);
+                    rememberCard(item);
+                    onProjectEdited();
+                    return true;
+                });
             }
-            samplesRow.addView(line);
+            samplesGrid.addView(line);
         }
-        FrameLayout layout=new FrameLayout(this) {
-            @Override protected void onMeasure(int widthSpec,int heightSpec) {
-                int cellWidth=sampleButtons[0].getMeasuredWidth();
-                if(cellWidth<=0)cellWidth=Math.max(1,(pageHost.getMeasuredWidth()-dp(24))/8);
-                samplesRow.getLayoutParams().width=cellWidth*4;
-                super.onMeasure(widthSpec,heightSpec);
+        FrameLayout layout = new FrameLayout(this) {
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                int cellWidth = sampleButtons.length > 0 && sampleButtons[0] != null
+                        ? sampleButtons[0].getMeasuredWidth() : 0;
+                if (cellWidth <= 0) cellWidth = Math.max(1, (pageHost.getMeasuredWidth() - dp(24)) / Math.max(8, samples.length));
+                samplesGrid.getLayoutParams().width = cellWidth * columns;
+                super.onMeasure(widthSpec, heightSpec);
             }
         };
-        layout.addView(samplesRow,new FrameLayout.LayoutParams(dp(192),dp(96),Gravity.TOP|Gravity.END));
-        Button mode=textButton(item.block?"BLOCK":"AWAIT");swap(mode);installHaptics(mode,HAPTIC_TOGGLE);
-        mode.setOnClickListener(v->{if(!editable())return;item.block=!item.block;mode.setText(item.block?"BLOCK":"AWAIT");swap(mode);rememberCard(item);onProjectEdited();});
-        FrameLayout.LayoutParams modePosition=new FrameLayout.LayoutParams(dp(112),dp(48),Gravity.TOP|Gravity.START);
-        modePosition.topMargin=dp(48);layout.addView(mode,modePosition);
-        card.addView(layout,lp(-1,96));
+        layout.addView(samplesGrid, new FrameLayout.LayoutParams(dp(192), dp(rows * 48), Gravity.TOP | Gravity.END));
+        Button mode = textButton(item.block ? "BLOCK" : "AWAIT");
+        swap(mode); installHaptics(mode, HAPTIC_TOGGLE);
+        mode.setOnClickListener(v -> {
+            if (!editable()) return;
+            item.block = !item.block; mode.setText(item.block ? "BLOCK" : "AWAIT");
+            swap(mode); rememberCard(item); onProjectEdited();
+        });
+        FrameLayout.LayoutParams modePosition = new FrameLayout.LayoutParams(dp(112), dp(48), Gravity.TOP | Gravity.START);
+        modePosition.topMargin = dp(48); layout.addView(mode, modePosition);
+        card.addView(layout, lp(-1, Math.max(96, rows * 48)));
     }
-    private void playSamplePreview(int slot) {
-        if (previewPlayer == null || slot < 0 || slot >= 8) return;
-        File original = sampleBuiltIn[slot] ? sampleSourceFiles[slot] : null;
-        if (original != null && original.isFile()) {
-            previewPlayer.play(original);
-        } else if (pcmSamples[slot] != null) {
-            previewPlayer.play(pcmSamples[slot]);
-        } else {
-            Toast.makeText(this, "音色仍在载入", Toast.LENGTH_SHORT).show();
+
+    private void updatePlaySampleButton(Button button, boolean selected, boolean vibration) {
+        int color = selected ? (vibration ? 0xFF7E57C2 : ACCENT) : 0xFFEEEEEE;
+        button.setBackgroundTintList(ColorStateList.valueOf(color));
+        button.setTextColor(selected ? WHITE : FG);
+    }
+
+    private void updatePlaySampleButtons(CardItem item, ArrayList<Button> choices) {
+        int buttonIndex = 0;
+        for (int slot = 0; slot < samples.length; slot++) {
+            if (buttonIndex >= choices.size()) break;
+            Button button = choices.get(buttonIndex++);
+            updatePlaySampleButton(button, item.samples.contains(slot), item.vibration);
         }
     }
 
-    private void updateSampleSelection(CardItem item, ArrayList<Button> choices, ArrayList<View> marks) {
-        for (int i = 0; i < choices.size(); i++) {
-            boolean selected = item.sample == i;
-            choices.get(i).setTextColor(selected ? BLUE : MUTED);
-            choices.get(i).setTypeface(Typeface.create(selected ? "sans-serif-medium" : "sans-serif", 0));
-            choices.get(i).setSelected(selected);
-            marks.get(i).setBackgroundColor(selected ? ACCENT : Color.TRANSPARENT);
-        }
+    private void playSamplePreview(int slot) {
+        if (previewPlayer == null || slot < 0 || slot >= pcmSamples.length) return;
+        PcmSample sample = pcmSamples[slot];
+        if (sample != null) previewPlayer.play(sample);
+        else Toast.makeText(this, "Sample is still loading", Toast.LENGTH_SHORT).show();
     }
 
     private void buildWait(LinearLayout card, CardItem item) {

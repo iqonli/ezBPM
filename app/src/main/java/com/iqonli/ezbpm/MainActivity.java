@@ -404,7 +404,11 @@ public class MainActivity extends Activity {
             playIcon(playButton);
         }
         if (renderButton != null) renderButton.setEnabled(!playing);
-        for (Button sample : sampleButtons) if (sample != null) sample.setEnabled(editable());
+        for (Button sample : sampleButtons) if (sample != null) {
+            sample.setEnabled(true);
+            sample.setClickable(editable());
+            sample.setLongClickable(editable());
+        }
         if (addButton != null) {
             addButton.setEnabled(editable());
             addButton.setAlpha(editable() ? 1f : .4f);

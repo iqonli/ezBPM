@@ -150,9 +150,15 @@ public final class BackendInstrumentation extends Instrumentation {
                 throw new AssertionError("actual PCM meter did not darken sample 1: "+meterState.get(),error);
             }
             runOnMainSync(()->{
+                set(restored,"locked",true);
+                invoke(restored,"updatePlayback");
                 int bg=bankButtons[1].getBackgroundTintList().getDefaultColor();
                 int expected=Color.rgb(255-Color.red(bg),255-Color.green(bg),255-Color.blue(bg));
-                check(bankButtons[1].getCurrentTextColor()==expected,"sample meter text must be background inverse");
+                check(bankButtons[1].isEnabled(),"locked meter sample must retain full text rendering");
+                check(!bankButtons[1].isClickable()&&!bankButtons[1].isLongClickable(),"locked sample bank must reject input");
+                check(bankButtons[1].getCurrentTextColor()==expected,"locked sample meter text must be background inverse");
+                set(restored,"locked",false);
+                invoke(restored,"updatePlayback");
                 Object list=field(restored,"list");
                 RecyclerView recycler=(RecyclerView)list;
                 RecyclerView.ViewHolder holder=recycler.findViewHolderForAdapterPosition(0);

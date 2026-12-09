@@ -15,27 +15,26 @@ public final class LoopFormatCodec {
     public enum Format { JSON, TEXT }
 
     public static final class Command {
-        public final boolean play, block;
+        public final boolean play, block, vibration;
         public final int sample;
+        public final List<Integer> samples;
         public final String value, unit, numerator, denominator;
-
-        private Command(boolean play, boolean block, int sample, String value, String unit,
-                        String numerator, String denominator) {
-            this.play = play;
-            this.block = block;
-            this.sample = sample;
-            this.value = value;
-            this.unit = unit;
-            this.numerator = numerator;
-            this.denominator = denominator;
+        private Command(boolean play, boolean block, List<Integer> samples, boolean vibration,
+                        String value, String unit, String numerator, String denominator) {
+            this.play=play; this.block=block;
+            ArrayList<Integer> ordered=new ArrayList<>(samples==null?Collections.emptyList():samples);
+            Collections.sort(ordered); this.samples=Collections.unmodifiableList(ordered);
+            this.sample=ordered.isEmpty()?1:ordered.get(0); this.vibration=vibration;
+            this.value=value; this.unit=unit; this.numerator=numerator; this.denominator=denominator;
         }
-
-        public static Command play(String mode, int sample) {
-            return new Command(true, "block".equalsIgnoreCase(mode), sample, null, null, null, null);
+        public static Command play(String mode,int sample) {
+            return play(mode,Collections.singletonList(sample),false);
         }
-
-        public static Command waitFor(String value, String unit, String numerator, String denominator) {
-            return new Command(false, false, 0, value, unit.toLowerCase(Locale.ROOT), numerator, denominator);
+        public static Command play(String mode,List<Integer> samples,boolean vibration) {
+            return new Command(true,"block".equalsIgnoreCase(mode),samples,vibration,null,null,null,null);
+        }
+        public static Command waitFor(String value,String unit,String numerator,String denominator) {
+            return new Command(false,false,Collections.emptyList(),false,value,unit.toLowerCase(Locale.ROOT),numerator,denominator);
         }
     }
 
@@ -66,37 +65,40 @@ public final class LoopFormatCodec {
     }
 
     public static String toJson(List<Command> commands) {
-        StringBuilder out = new StringBuilder("[");
-        for (int i = 0; i < commands.size(); i++) {
-            Command command = commands.get(i);
-            if (command == null) throw new IllegalArgumentException("Loop 项不能为空");
-            out.append(i == 0 ? "\n" : ",\n").append("  {\n");
-            if (command.play) {
+        StringBuilder out=new StringBuilder("[");
+        for(int i=0;i<commands.size();i++){
+            Command c=commands.get(i); if(c==null)throw new IllegalArgumentException("Loop item cannot be null");
+            out.append(i==0?"\n":",\n").append("  {\n");
+            if(c.play){
                 out.append("    \"type\": \"play\",\n")
-                        .append("    \"mode\": ").append(quote(command.block ? "block" : "await")).append(",\n")
-                        .append("    \"sample\": ").append(command.sample).append('\n');
-            } else {
+                    .append("    \"mode\": ").append(quote(c.block?"block":"await")).append(",\n")
+                    .append("    \"samples\": [");
+                for(int j=0;j<c.samples.size();j++){if(j>0)out.append(", ");out.append(c.samples.get(j));}
+                out.append("],\n").append("    \"vibration\": ").append(c.vibration).append('\n');
+            }else{
                 out.append("    \"type\": \"wait\",\n")
-                        .append("    \"value\": ").append(jsonNumber(command.value)).append(",\n")
-                        .append("    \"unit\": ").append(quote(command.unit)).append(",\n")
-                        .append("    \"numerator\": ").append(jsonNumber(command.numerator)).append(",\n")
-                        .append("    \"denominator\": ").append(jsonNumber(command.denominator)).append('\n');
+                    .append("    \"value\": ").append(jsonNumber(c.value)).append(",\n")
+                    .append("    \"unit\": ").append(quote(c.unit)).append(",\n")
+                    .append("    \"numerator\": ").append(jsonNumber(c.numerator)).append(",\n")
+                    .append("    \"denominator\": ").append(jsonNumber(c.denominator)).append('\n');
             }
             out.append("  }");
         }
-        if (!commands.isEmpty()) out.append('\n');
+        if(!commands.isEmpty())out.append('\n');
         return out.append(']').toString();
     }
 
     public static String toText(List<Command> commands) {
-        StringBuilder out = new StringBuilder();
-        for (Command command : commands) {
-            if (out.length() > 0) out.append('\n');
-            if (command.play) {
-                out.append("play,").append(command.block ? "block" : "await").append(',').append(command.sample);
-            } else {
-                out.append("wait,").append(displayNumber(command.value)).append(',').append(command.unit).append(',')
-                        .append(displayNumber(command.numerator)).append(',').append(displayNumber(command.denominator));
+        StringBuilder out=new StringBuilder();
+        for(Command c:commands){
+            if(out.length()>0)out.append('\n');
+            if(c.play){
+                out.append("play,").append(c.block?"block":"await").append(',');
+                for(int i=0;i<c.samples.size();i++){if(i>0)out.append('+');out.append(c.samples.get(i));}
+                if(c.vibration)out.append('~');
+            }else{
+                out.append("wait,").append(displayNumber(c.value)).append(',').append(c.unit).append(',')
+                    .append(displayNumber(c.numerator)).append(',').append(displayNumber(c.denominator));
             }
         }
         return out.toString();
@@ -104,73 +106,78 @@ public final class LoopFormatCodec {
 
     private static List<Command> parseJson(String text) {
         final Object root;
-        try {
-            root = new JsonParser(text).parse();
-        } catch (IllegalArgumentException error) {
-            throw new IllegalArgumentException("JSON 格式无效：" + error.getMessage(), error);
-        }
-        if (!(root instanceof List<?>)) throw new IllegalArgumentException("JSON 根节点必须是数组");
-
-        List<?> items = (List<?>) root;
-        ArrayList<Command> commands = new ArrayList<>(items.size());
-        for (int i = 0; i < items.size(); i++) {
-            Object value = items.get(i);
-            if (!(value instanceof Map<?, ?>)) throw itemError(i, "必须是对象");
-            Map<String, Object> fields = fields((Map<?, ?>) value, i);
-            String type = string(fields.get("type"), i, "type").toLowerCase(Locale.ROOT);
-            if ("play".equals(type)) {
-                exactFields(fields, set("type", "mode", "sample"), i);
-                String mode = string(fields.get("mode"), i, "mode").toLowerCase(Locale.ROOT);
-                if (!"await".equals(mode) && !"block".equals(mode))
-                    throw itemError(i, "mode 只能是 await 或 block");
-                int sample = integer(fields.get("sample"), i, "sample");
-                if (sample < 1 || sample > 8) throw itemError(i, "sample 必须为 1–8");
-                commands.add(Command.play(mode, sample));
-            } else if ("wait".equals(type)) {
-                exactFields(fields, set("type", "value", "unit", "numerator", "denominator"), i);
-                String unit = string(fields.get("unit"), i, "unit").toLowerCase(Locale.ROOT);
-                if (!"bpm".equals(unit) && !"ms".equals(unit))
-                    throw itemError(i, "unit 只能是 bpm 或 ms");
-                String valueText = numeric(fields.get("value"), i, "value");
-                String numerator = numeric(fields.get("numerator"), i, "numerator");
-                String denominator = numeric(fields.get("denominator"), i, "denominator");
-                validateWait(valueText, numerator, denominator, i);
-                commands.add(Command.waitFor(valueText, unit, numerator, denominator));
-            } else {
-                throw itemError(i, "type 只能是 play 或 wait");
-            }
+        try{root=new JsonParser(text).parse();}
+        catch(IllegalArgumentException e){throw new IllegalArgumentException("JSON format invalid: "+e.getMessage(),e);}
+        if(!(root instanceof List<?>))throw new IllegalArgumentException("JSON root must be an array");
+        List<?> items=(List<?>)root; ArrayList<Command> commands=new ArrayList<>(items.size());
+        for(int i=0;i<items.size();i++){
+            Object value=items.get(i);if(!(value instanceof Map<?,?>))throw itemError(i,"must be an object");
+            Map<String,Object> f=fields((Map<?,?>)value,i);
+            String type=string(f.get("type"),i,"type").toLowerCase(Locale.ROOT);
+            if("play".equals(type)){
+                boolean legacy=f.containsKey("sample")&&!f.containsKey("samples");
+                Set<String> expected=legacy?set("type","mode","sample"):set("type","mode","samples");
+                if(f.containsKey("vibration"))expected.add("vibration");
+                exactFields(f,expected,i);
+                String mode=string(f.get("mode"),i,"mode").toLowerCase(Locale.ROOT);
+                if(!"await".equals(mode)&&!"block".equals(mode))throw itemError(i,"mode must be await or block");
+                List<Integer> samples=legacy?Collections.singletonList(integer(f.get("sample"),i,"sample")):parseSampleArray(f.get("samples"),i);
+                validateSamples(samples,i);
+                boolean vibration=optionalBoolean(f.get("vibration"),i,"vibration");
+                commands.add(Command.play(mode,samples,vibration));
+            }else if("wait".equals(type)){
+                exactFields(f,set("type","value","unit","numerator","denominator"),i);
+                String unit=string(f.get("unit"),i,"unit").toLowerCase(Locale.ROOT);
+                if(!"bpm".equals(unit)&&!"ms".equals(unit))throw itemError(i,"unit must be bpm or ms");
+                String v=numeric(f.get("value"),i,"value"),n=numeric(f.get("numerator"),i,"numerator"),d=numeric(f.get("denominator"),i,"denominator");
+                validateWait(v,n,d,i);commands.add(Command.waitFor(v,unit,n,d));
+            }else throw itemError(i,"type must be play or wait");
         }
         return commands;
     }
-
-    private static List<Command> parseText(String text) {
-        ArrayList<Command> commands = new ArrayList<>();
-        String[] lines = text.split("\\r\\n|\\n|\\r", -1);
-        for (int i = 0; i < lines.length; i++) {
-            String line = lines[i].trim();
-            if (line.isEmpty()) continue;
-            String[] parts = line.split(",", -1);
-            for (int j = 0; j < parts.length; j++) parts[j] = parts[j].trim();
-            String type = parts[0].toLowerCase(Locale.ROOT);
-            if ("play".equals(type)) {
-                if (parts.length != 3) throw lineError(i, "PLAY 必须包含 type、mode、sample");
-                String mode = parts[1].toLowerCase(Locale.ROOT);
-                if (!"await".equals(mode) && !"block".equals(mode))
-                    throw lineError(i, "mode 只能是 await 或 block");
-                int sample = integer(parts[2], i, "sample");
-                if (sample < 1 || sample > 8) throw lineError(i, "sample 必须为 1–8");
-                commands.add(Command.play(mode, sample));
-            } else if ("wait".equals(type)) {
-                if (parts.length != 5)
-                    throw lineError(i, "WAIT 必须包含 type、value、unit、numerator、denominator");
-                String unit = parts[2].toLowerCase(Locale.ROOT);
-                if (!"bpm".equals(unit) && !"ms".equals(unit))
-                    throw lineError(i, "unit 只能是 bpm 或 ms");
-                validateWaitLine(parts[1], parts[3], parts[4], i);
-                commands.add(Command.waitFor(number(parts[1]), unit, number(parts[3]), number(parts[4])));
-            } else {
-                throw lineError(i, "type 只能是 play 或 wait");
-            }
+    private static List<Integer> parseSampleArray(Object value,int index){
+        if(!(value instanceof List<?>))throw itemError(index,"samples must be an array");
+        ArrayList<Integer> result=new ArrayList<>();
+        for(Object sample:(List<?>)value)result.add(integer(sample,index,"samples item"));
+        return result;
+    }
+    private static void validateSamples(List<Integer> samples,int index){
+        if(samples==null||samples.isEmpty())throw itemError(index,"samples cannot be empty");
+        HashSet<Integer> unique=new HashSet<>();
+        for(Integer sample:samples){
+            if(sample==null||sample<=0)throw itemError(index,"sample numbers must be positive integers");
+            if(!unique.add(sample))throw itemError(index,"duplicate sample number "+sample);
+        }
+    }
+    private static boolean optionalBoolean(Object value,int index,String field){
+        if(value==null)return false;
+        if(!(value instanceof Boolean))throw itemError(index,field+" must be true or false");
+        return (Boolean)value;
+    }
+    private static List<Command> parseText(String text){
+        ArrayList<Command> commands=new ArrayList<>();
+        String[] lines=text.split("\\r\\n|\\n|\\r",-1);
+        for(int i=0;i<lines.length;i++){
+            String line=lines[i].trim();if(line.isEmpty())continue;
+            String[] parts=line.split(",",-1);for(int j=0;j<parts.length;j++)parts[j]=parts[j].trim();
+            String type=parts[0].toLowerCase(Locale.ROOT);
+            if("play".equals(type)){
+                if(parts.length!=3)throw lineError(i,"PLAY requires type, mode and samples");
+                String mode=parts[1].toLowerCase(Locale.ROOT);
+                if(!"await".equals(mode)&&!"block".equals(mode))throw lineError(i,"mode must be await or block");
+                String encoded=parts[2].trim();boolean vibration=encoded.endsWith("~");
+                if(vibration)encoded=encoded.substring(0,encoded.length()-1).trim();
+                if(encoded.isEmpty())throw lineError(i,"samples cannot be empty");
+                String[] numbers=encoded.split("\\+",-1);ArrayList<Integer> samples=new ArrayList<>();
+                for(String n:numbers){if(n.trim().isEmpty())throw lineError(i,"sample number cannot be empty");samples.add(integer(n.trim(),i,"sample"));}
+                validateSamples(samples,i);commands.add(Command.play(mode,samples,vibration));
+            }else if("wait".equals(type)){
+                if(parts.length!=5)throw lineError(i,"WAIT requires type, value, unit, numerator and denominator");
+                String unit=parts[2].toLowerCase(Locale.ROOT);
+                if(!"bpm".equals(unit)&&!"ms".equals(unit))throw lineError(i,"unit must be bpm or ms");
+                validateWaitLine(parts[1],parts[3],parts[4],i);
+                commands.add(Command.waitFor(number(parts[1]),unit,number(parts[3]),number(parts[4])));
+            }else throw lineError(i,"type must be play or wait");
         }
         return commands;
     }

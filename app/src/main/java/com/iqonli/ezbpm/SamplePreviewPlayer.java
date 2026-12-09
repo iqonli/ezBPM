@@ -249,8 +249,6 @@ public final class SamplePreviewPlayer {
         @Override public void prepare(int frames) {
             int reset = track.reloadStaticData();
             if (reset < 0) throw new IllegalStateException("AudioTrack static buffer reset failed: " + reset);
-            int size = track.setBufferSizeInFrames(frames);
-            if (size < frames) throw new IllegalStateException("AudioTrack static buffer is too small");
         }
         @Override public int write(short[] data, int offset, int size) {
             return track.write(data, offset, size, AudioTrack.WRITE_BLOCKING);

@@ -17,6 +17,7 @@ public final class LoopAudioPlayer {
     public void updateLoop(DrumLoopRenderer.RenderedLoop loop) { engine.updateLoop(loop); }
     public boolean isRunning() { return engine.isRunning(); }
     public boolean isPaused() { return engine.isPaused(); }
+    public LoopPlaybackEngine.PlaybackPosition getPlaybackPosition() { return engine.getPlaybackPosition(); }
     public void release() { engine.release(); }
 
     static final class Device implements LoopPlaybackEngine.Sink {
@@ -39,6 +40,7 @@ public final class LoopAudioPlayer {
         @Override public void pause() { track.pause(); }
         @Override public void flush() { track.flush(); }
         @Override public int write(short[] data, int offset, int count) { return track.write(data, offset, count, AudioTrack.WRITE_NON_BLOCKING); }
+        @Override public long playbackHeadFrames() { return Integer.toUnsignedLong(track.getPlaybackHeadPosition()); }
         @Override public void close() {
             try { track.pause(); } catch(RuntimeException ignored) { }
             try { track.flush(); } catch(RuntimeException ignored) { }

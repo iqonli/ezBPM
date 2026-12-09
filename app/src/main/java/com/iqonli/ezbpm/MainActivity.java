@@ -11,8 +11,11 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.Typeface;
+import android.graphics.drawable.ClipDrawable;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Bundle;
@@ -46,6 +49,7 @@ import org.json.JSONObject;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicIntegerArray;
 
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -81,7 +85,18 @@ public class MainActivity extends Activity {
 
     // Backend state. These fields do not create or restyle any views.
     private final String[] sampleUris = new String[8];
-    private final int[] sampleLoadGeneration = new int[8];
+    private final AtomicIntegerArray sampleLoadGeneration = new AtomicIntegerArray(8);
+    private CardItem playMemory, waitMemory;
+    private SamplePreviewPlayer previewPlayer;
+    private final float[] sampleLevels = new float[8];
+    private final int[] sampleShades = {-1,-1,-1,-1,-1,-1,-1,-1};
+    private final Runnable visualTask = new Runnable() {
+        @Override public void run() {
+            if (!playing || !drumPage || mainHandler == null) return;
+            updatePlaybackVisuals();
+            mainHandler.postDelayed(this, 33);
+        }
+    };
     private PcmSample[] pcmSamples;
     private TapTempoEngine tempoEngine;
     private LoopAudioPlayer loopPlayer;
@@ -104,7 +119,7 @@ public class MainActivity extends Activity {
         boolean play;
         int sample = 0;
         boolean block;
-        String unit = "BPM", value = "110.12", numerator = "1", denominator = "1";
+        String unit = "BPM", value = "120", numerator = "1", denominator = "1";
         CardItem(long id, boolean play) { this.id = id; this.play = play; }
         Bundle save() {
             Bundle b = new Bundle();
@@ -130,6 +145,7 @@ public class MainActivity extends Activity {
         });
         sampleExecutor = Executors.newSingleThreadExecutor(r -> new Thread(r,"ezBPM-SampleIO"));
         pcmSamples = BuiltInSamples.createBank();
+        previewPlayer = new SamplePreviewPlayer();
         tempoEngine = new TapTempoEngine();
         loopPlayer = new LoopAudioPlayer(message -> mainHandler.post(() -> {
             if (isFinishing() || isDestroyed()) return;
@@ -146,9 +162,9 @@ public class MainActivity extends Activity {
         if (state == null) {
             if (!loadProject()) {
                 cards.add(new CardItem(nextId++, true));
-                CardItem wait = new CardItem(nextId++, false); wait.denominator = "3"; cards.add(wait);
-                CardItem second = new CardItem(nextId++, true); second.sample = 2; cards.add(second);
-                CardItem rest = new CardItem(nextId++, false); rest.numerator = "2"; rest.denominator = "3"; cards.add(rest);
+                CardItem wait = new CardItem(nextId++, false);
+                wait.value = "120";
+                cards.add(wait);
                 saveProjectNow();
             }
         } else {
@@ -167,6 +183,10 @@ public class MainActivity extends Activity {
             if (savedUris != null) System.arraycopy(savedUris, 0, sampleUris, 0, Math.min(8, savedUris.length));
             ArrayList<Bundle> saved = state.getParcelableArrayList("cards");
             if (saved != null) for (Bundle b : saved) cards.add(CardItem.restore(b));
+            Bundle savedPlayMemory = state.getBundle("playMemory");
+            Bundle savedWaitMemory = state.getBundle("waitMemory");
+            playMemory = savedPlayMemory == null ? null : CardItem.restore(savedPlayMemory);
+            waitMemory = savedWaitMemory == null ? null : CardItem.restore(savedWaitMemory);
         }
         tempoEngine.setMode(swing ? TapTempoEngine.Mode.SWING : TapTempoEngine.Mode.NORMAL);
         getWindow().setStatusBarColor(BLUE);
@@ -185,6 +205,8 @@ public class MainActivity extends Activity {
         if (stableBpm != null) out.putDouble("bpm", stableBpm);
         ArrayList<Bundle> saved = new ArrayList<>(); for (CardItem c : cards) saved.add(c.save());
         out.putParcelableArrayList("cards", saved);
+        if (playMemory != null) out.putBundle("playMemory", playMemory.save());
+        if (waitMemory != null) out.putBundle("waitMemory", waitMemory.save());
     }
 
     private boolean compact() { return getResources().getConfiguration().screenHeightDp < 480; }
@@ -218,7 +240,12 @@ public class MainActivity extends Activity {
             tabs[i].setTextColor(active ? BLUE : MUTED);
             indicators[i].setBackgroundColor(active ? ACCENT : Color.TRANSPARENT);
         }
-        if (drumPage) buildDrum(); else buildTap();
+        if (drumPage) buildDrum();
+        else {
+            if (previewPlayer != null) previewPlayer.stop();
+            buildTap();
+        }
+        syncVisualUpdates();
     }
 
     private void buildTap() {
@@ -324,7 +351,9 @@ public class MainActivity extends Activity {
             final int sample = i;
             Button b = button(String.valueOf(i + 1), false); sampleButtons[i] = b; b.setTextSize(17); b.setPadding(0, 0, 0, 0);
             b.setContentDescription("音色 " + (i + 1) + "，" + samples[i] + "，点击加载音频");
-            sampleRow.addView(b, lp(0, 48, 1)); b.setOnClickListener(v -> { if (editable()) chooseSampleFile(sample); });
+            sampleRow.addView(b, lp(0, 48, 1));
+            b.setOnClickListener(v -> { if (editable()) chooseSampleFile(sample); });
+            b.setOnLongClickListener(v -> { if (editable()) resetSample(sample); return true; });
         }
         bank.addView(sampleRow); strip.addView(bank, compact() ? lp(0, -2, 1) : lp(-1, -2));
         if (!compact()) divider(strip);
@@ -341,7 +370,11 @@ public class MainActivity extends Activity {
             locked = !locked; renderButton.setText(locked ? "锁定" : "热渲染"); swap(renderButton);
             saveProjectDebounced(); updatePlayback();
         });
-        playButton.setOnClickListener(v -> { clearInput(); toggleLoopPlayback(); });
+        playButton.setOnClickListener(v -> {
+            clearInput();
+            if (previewPlayer != null) previewPlayer.stop();
+            toggleLoopPlayback();
+        });
 
         FrameLayout editor = new FrameLayout(this); body.addView(editor, lp(-1, 0, 1));
         list = new RecyclerView(this); list.setLayoutManager(new LinearLayoutManager(this));
@@ -372,6 +405,7 @@ public class MainActivity extends Activity {
             addButton.setAlpha(editable() ? 1f : .4f);
         }
         if (adapter != null) adapter.notifyDataSetChanged();
+        syncVisualUpdates();
     }
 
     private class CardHolder extends RecyclerView.ViewHolder {
@@ -379,8 +413,10 @@ public class MainActivity extends Activity {
         final LinearLayout content;
         final TextView watermark;
         final ImageButton drag;
-        CardHolder(FrameLayout card, LinearLayout content, TextView watermark, ImageButton drag) {
-            super(card); this.card = card; this.content = content; this.watermark = watermark; this.drag = drag;
+        final ClipDrawable progressFill;
+        CardHolder(FrameLayout card, LinearLayout content, TextView watermark, ImageButton drag, ClipDrawable progressFill) {
+            super(card); this.card = card; this.content = content; this.watermark = watermark;
+            this.drag = drag; this.progressFill = progressFill;
         }
     }
     private class CardAdapter extends RecyclerView.Adapter<CardHolder> {
@@ -405,14 +441,17 @@ public class MainActivity extends Activity {
 
             ImageButton drag = new ImageButton(MainActivity.this);
             drag.setImageResource(R.drawable.ic_drag); drag.setImageTintList(ColorStateList.valueOf(0xFFBBBBBB));
-            drag.setBackgroundResource(selectable()); drag.setPadding(dp(10), 0, dp(10), 0);
+            ClipDrawable progressFill = new ClipDrawable(shape(0xFF4CAF50, 0), Gravity.TOP, ClipDrawable.VERTICAL);
+            LayerDrawable handleLayers = new LayerDrawable(new Drawable[]{new ColorDrawable(Color.TRANSPARENT), progressFill});
+            drag.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22000000), handleLayers, shape(WHITE, 0)));
+            drag.setPadding(dp(10), 0, dp(10), 0);
             FrameLayout.LayoutParams gp = new FrameLayout.LayoutParams(dp(40), -1, Gravity.START);
             card.addView(drag, gp);
 
             LinearLayout content = column();
             FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(-1, -2);
             cp.setMargins(dp(48), dp(8), dp(10), dp(8)); card.addView(content, cp);
-            return new CardHolder(card, content, watermark, drag);
+            return new CardHolder(card, content, watermark, drag, progressFill);
         }
         @Override public void onBindViewHolder(CardHolder h, int p) {
             h.content.removeAllViews(); CardItem item = cards.get(p);
@@ -420,6 +459,9 @@ public class MainActivity extends Activity {
             h.drag.setContentDescription((item.play ? "PLAY" : "WAIT") + "，卡片 " + item.id);
             installDrag(h);
             if (item.play) buildPlay(h.content, item); else buildWait(h.content, item);
+            LoopPlaybackEngine.PlaybackPosition position = loopPlayer == null ? null : loopPlayer.getPlaybackPosition();
+            float progress = position == null ? 0f : position.loop.cardProgress(item.id, position.frame);
+            h.progressFill.setLevel(Math.round(progress * 10000f));
             enableTree(h.card, editable()); h.card.setAlpha(item.id == draggedId ? 0f : (editable() ? 1f : .55f));
         }
     }
@@ -431,7 +473,7 @@ public class MainActivity extends Activity {
     private android.widget.ImageView ghost,fabGhost;
     private LinearLayout dropPanel;
     private float pointerX,pointerY,dragGrabX;
-    private int releaseAction,hoverAction;
+    private int releaseAction,hoverAction,dragOriginalPosition=-1;
     private android.animation.ObjectAnimator scaleAnimation,opacityAnimation;
     private android.animation.ValueAnimator tintAnimation;
     private int ghostTint=WHITE;
@@ -459,7 +501,8 @@ public class MainActivity extends Activity {
                     // Reuse that session; never overwrite references to attached shadow views.
                     if(dragOwner==h&&ghost!=null){releaseAction=0;super.onSelectedChanged(h,state);return;}
                     clearDragViews();
-                    clearInput();dragOwner=h;draggedId=h.getItemId();releaseAction=0;
+                    clearInput();dragOwner=h;draggedId=h.getItemId();
+                    dragOriginalPosition=h.getBindingAdapterPosition();releaseAction=0;
                     overlay=(FrameLayout)getWindow().getDecorView();overlay.getLocationOnScreen(overlayOrigin);
                     dragVisualLayer=new FrameLayout(MainActivity.this);
                     dragVisualLayer.setClipChildren(false);dragVisualLayer.setClipToPadding(false);dragVisualLayer.setElevation(dp(24));
@@ -571,18 +614,24 @@ public class MainActivity extends Activity {
         hoverAction=action;
     }
     private void finishNativeDrag() {
-        long id=draggedId;int action=releaseAction;
+        long id=draggedId;int action=releaseAction;int original=dragOriginalPosition;
         RecyclerView.ViewHolder owner=dragOwner;
         clearDragViews();
         if(action==1&&owner!=null)owner.itemView.setAlpha(0f);
-        // Wait for ItemTouchHelper to finish its return and clear its selection before changing the dataset.
         list.post(()->{
             int position=-1;for(int i=0;i<cards.size();i++)if(cards.get(i).id==id){position=i;break;}
-            if(position>=0&&action==1){cards.remove(position);adapter.notifyItemRemoved(position);}
-            else if(position>=0&&action==2){
+            if(position>=0&&action==1){
+                cards.remove(position);adapter.notifyItemRemoved(position);
+            } else if(position>=0&&action==2){
+                if(original>=0&&position!=original){
+                    CardItem moving=cards.remove(position);
+                    int restored=Math.max(0,Math.min(original,cards.size()));
+                    cards.add(restored,moving);adapter.notifyItemMoved(position,restored);position=restored;
+                }
                 View anchor=list.getLayoutManager().findViewByPosition(position);
                 int offset=anchor==null?0:anchor.getTop()-list.getPaddingTop();
-                CardItem copy=CardItem.restore(cards.get(position).save());copy.id=nextId++;cards.add(copy);adapter.notifyItemInserted(cards.size()-1);
+                CardItem copy=CardItem.restore(cards.get(position).save());copy.id=nextId++;
+                cards.add(copy);rememberCard(copy);adapter.notifyItemInserted(cards.size()-1);
                 ((LinearLayoutManager)list.getLayoutManager()).scrollToPositionWithOffset(position,offset);
             }
             onProjectEdited();
@@ -600,10 +649,11 @@ public class MainActivity extends Activity {
         }
         if(dropPanel!=null&&dropPanel.getParent() instanceof ViewGroup)((ViewGroup)dropPanel.getParent()).removeView(dropPanel);
         if(dragOwner!=null)dragOwner.itemView.setAlpha(editable()?1f:.55f);
-        dragOwner=null;dragVisualLayer=null;ghost=null;fabGhost=null;dropPanel=null;draggedId=NO_CARD;hoverAction=0;releaseAction=0;
+        dragOwner=null;dragVisualLayer=null;ghost=null;fabGhost=null;dropPanel=null;draggedId=NO_CARD;hoverAction=0;releaseAction=0;dragOriginalPosition=-1;
         if(addButton!=null)addButton.setVisibility(View.VISIBLE);
     }
     @Override protected void onPause(){
+        if(previewPlayer!=null)previewPlayer.stop();
         if(draggedId!=NO_CARD){releaseAction=0;touchHelper.attachToRecyclerView(null);clearDragViews();touchHelper.attachToRecyclerView(list);}
         super.onPause();
     }
@@ -622,6 +672,8 @@ public class MainActivity extends Activity {
                         choice.setTextColor(selected?WHITE:FG);
                         choice.setBackgroundTintList(ColorStateList.valueOf(selected?ACCENT:0xFFEEEEEE));
                     }
+                    rememberCard(item);
+                    if (previewPlayer != null) previewPlayer.play(pcmSamples[n]);
                     onProjectEdited();
                 });
             }
@@ -637,7 +689,7 @@ public class MainActivity extends Activity {
         };
         layout.addView(samplesRow,new FrameLayout.LayoutParams(dp(192),dp(96),Gravity.TOP|Gravity.END));
         Button mode=textButton(item.block?"BLOCK":"AWAIT");swap(mode);
-        mode.setOnClickListener(v->{if(!editable())return;item.block=!item.block;mode.setText(item.block?"BLOCK":"AWAIT");swap(mode);onProjectEdited();});
+        mode.setOnClickListener(v->{if(!editable())return;item.block=!item.block;mode.setText(item.block?"BLOCK":"AWAIT");swap(mode);rememberCard(item);onProjectEdited();});
         FrameLayout.LayoutParams modePosition=new FrameLayout.LayoutParams(dp(112),dp(48),Gravity.TOP|Gravity.START);
         modePosition.topMargin=dp(48);layout.addView(mode,modePosition);
         card.addView(layout,lp(-1,96));
@@ -663,10 +715,10 @@ public class MainActivity extends Activity {
         line.addView(denominator,lp(54,48));card.addView(line,lp(-1,48));
         TextView result=label("",13,MUTED);result.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
         card.addView(result,lp(-1,24));waitResult(item,result);
-        watch(value,x->{item.value=x;waitResult(item,result);onProjectEdited();});
-        watch(numerator,x->{item.numerator=x;waitResult(item,result);onProjectEdited();});
-        watch(denominator,x->{item.denominator=x;waitResult(item,result);onProjectEdited();});
-        unit.setOnClickListener(v->{if(!editable())return;item.unit=item.unit.equals("BPM")?"ms":"BPM";unit.setText(item.unit);swap(unit);waitResult(item,result);onProjectEdited();});
+        watch(value,x->{item.value=x;waitResult(item,result);rememberCard(item);onProjectEdited();});
+        watch(numerator,x->{item.numerator=x;waitResult(item,result);rememberCard(item);onProjectEdited();});
+        watch(denominator,x->{item.denominator=x;waitResult(item,result);rememberCard(item);onProjectEdited();});
+        unit.setOnClickListener(v->{if(!editable())return;item.unit=item.unit.equals("BPM")?"ms":"BPM";unit.setText(item.unit);swap(unit);waitResult(item,result);rememberCard(item);onProjectEdited();});
     }
 
     private void waitResult(CardItem item, TextView output) {
@@ -699,11 +751,94 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("添加")
                 .setItems(new String[]{"PLAY", "WAIT"}, (d, which) -> {
                     if (!editable()) return;
-                    cards.add(new CardItem(nextId++, which == 0)); adapter.notifyItemInserted(cards.size() - 1);
+                    cards.add(createCard(which == 0)); adapter.notifyItemInserted(cards.size() - 1);
                     list.smoothScrollToPosition(cards.size() - 1);
                     onProjectEdited();
                 }).show();
     }
+    private void rememberCard(CardItem item) {
+        CardItem memory=new CardItem(0L,item.play);
+        memory.sample=item.sample;memory.block=item.block;memory.unit=item.unit;memory.value=item.value;
+        memory.numerator=item.numerator;memory.denominator=item.denominator;
+        if(item.play)playMemory=memory;else waitMemory=memory;
+    }
+    private CardItem createCard(boolean play) {
+        CardItem card=new CardItem(nextId++,play),memory=play?playMemory:waitMemory;
+        if(memory!=null){
+            card.sample=memory.sample;card.block=memory.block;card.unit=memory.unit;card.value=memory.value;
+            card.numerator=memory.numerator;card.denominator=memory.denominator;
+        }
+        return card;
+    }
+    private JSONObject cardMemoryToJson(CardItem card)throws Exception{
+        JSONObject json=new JSONObject();json.put("sample",card.sample);json.put("block",card.block);
+        json.put("unit",card.unit);json.put("value",card.value);json.put("numerator",card.numerator);json.put("denominator",card.denominator);
+        return json;
+    }
+    private CardItem cardMemoryFromJson(JSONObject json,boolean play){
+        if(json==null)return null;
+        CardItem card=new CardItem(0L,play);card.sample=Math.max(0,Math.min(7,json.optInt("sample",0)));
+        card.block=json.optBoolean("block",false);card.unit=json.optString("unit","BPM");
+        card.value=json.optString("value","120");card.numerator=json.optString("numerator","1");card.denominator=json.optString("denominator","1");
+        return card;
+    }
+    private void resetSample(int slot){
+        if(!editable()||slot<0||slot>=8)return;
+        String oldUri=sampleUris[slot];int token=sampleLoadGeneration.incrementAndGet(slot);
+        if(oldUri!=null)try{getContentResolver().releasePersistableUriPermission(Uri.parse(oldUri),Intent.FLAG_GRANT_READ_URI_PERMISSION);}
+        catch(SecurityException|IllegalArgumentException ignored){}
+        sampleUris[slot]=null;samples[slot]=BuiltInSamples.NAMES[slot];pcmSamples[slot]=BuiltInSamples.create(slot);
+        if(previewPlayer!=null)previewPlayer.stop();
+        sampleExecutor.execute(()->{if(token==sampleLoadGeneration.get(slot))PcmSampleStore.delete(getFilesDir(),slot);});
+        updateSampleDescriptions();onProjectEdited();
+        Toast.makeText(this,"音色 "+(slot+1)+" 已恢复内置音色",Toast.LENGTH_SHORT).show();
+    }
+    private void syncVisualUpdates(){
+        if(mainHandler==null)return;mainHandler.removeCallbacks(visualTask);
+        if(playing&&drumPage&&sampleButtons[0]!=null){mainHandler.post(visualTask);return;}
+        resetSampleMeters();
+        if(loopPlayer!=null&&loopPlayer.isRunning())updateCardProgress();else resetCardProgress();
+    }
+    private void updatePlaybackVisuals(){
+        if(loopPlayer==null)return;
+        LoopPlaybackEngine.PlaybackPosition position=loopPlayer.getPlaybackPosition();if(position==null)return;
+        position.loop.sampleRmsAt(position.frame,sampleLevels);
+        for(int i=0;i<sampleButtons.length;i++){
+            Button button=sampleButtons[i];if(button==null)continue;
+            int shade=238-Math.round(238f*Math.min(1f,sampleLevels[i]/0.65f));
+            if(sampleShades[i]!=shade){
+                sampleShades[i]=shade;
+                button.setBackgroundTintList(ColorStateList.valueOf(Color.rgb(shade,shade,shade)));
+                button.setTextColor(Color.rgb(255-shade,255-shade,255-shade));
+            }
+        }
+        updateCardProgress(position);
+    }
+    private void resetSampleMeters(){
+        for(int i=0;i<sampleButtons.length;i++){
+            Button button=sampleButtons[i];sampleShades[i]=238;
+            if(button!=null){button.setBackgroundTintList(ColorStateList.valueOf(0xFFEEEEEE));button.setTextColor(FG);}
+        }
+    }
+    private void updateCardProgress(){
+        if(loopPlayer==null)return;LoopPlaybackEngine.PlaybackPosition p=loopPlayer.getPlaybackPosition();
+        if(p==null){resetCardProgress();return;}updateCardProgress(p);
+    }
+    private void updateCardProgress(LoopPlaybackEngine.PlaybackPosition p){
+        if(list==null||adapter==null||p==null)return;
+        for(int i=0;i<cards.size();i++){
+            RecyclerView.ViewHolder holder=list.findViewHolderForAdapterPosition(i);
+            if(holder instanceof CardHolder)((CardHolder)holder).progressFill.setLevel(Math.round(p.loop.cardProgress(cards.get(i).id,p.frame)*10000f));
+        }
+    }
+    private void resetCardProgress(){
+        if(list==null||adapter==null)return;
+        for(int i=0;i<cards.size();i++){
+            RecyclerView.ViewHolder holder=list.findViewHolderForAdapterPosition(i);
+            if(holder instanceof CardHolder)((CardHolder)holder).progressFill.setLevel(0);
+        }
+    }
+
     private void chooseSampleFile(int sample) {
         importing = sample;
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("audio/*")
@@ -740,14 +875,14 @@ public class MainActivity extends Activity {
         }
 
         final int slot = sample;
-        final int token = ++sampleLoadGeneration[slot];
+        final int token = sampleLoadGeneration.incrementAndGet(slot);
         sampleJobs++;
         sampleExecutor.execute(() -> {
             PcmSample decoded = null;
             String failure = null;
             try {
                 decoded = AudioSampleDecoder.decode(this, uri, name);
-                PcmSampleStore.save(getFilesDir(), slot, decoded);
+                if (token == sampleLoadGeneration.get(slot)) PcmSampleStore.save(getFilesDir(), slot, decoded);
             } catch (Exception error) {
                 failure = error.getMessage() == null ? "未知解码或缓存错误" : error.getMessage();
                 decoded = null;
@@ -757,7 +892,7 @@ public class MainActivity extends Activity {
             mainHandler.post(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 sampleJobs--;
-                if (token != sampleLoadGeneration[slot]) { samplesSettled(); return; }
+                if (token != sampleLoadGeneration.get(slot)) { samplesSettled(); return; }
                 if (loaded == null) {
                     Toast.makeText(this, "音频导入失败：" + errorMessage, Toast.LENGTH_LONG).show();
                     samplesSettled(); return;
@@ -794,7 +929,7 @@ public class MainActivity extends Activity {
         for (int slot = 0; slot < sampleUris.length; slot++) {
             final int index = slot;
             final String savedUri = sampleUris[index];
-            final int token = ++sampleLoadGeneration[index];
+            final int token = sampleLoadGeneration.incrementAndGet(index);
             sampleJobs++;
             sampleExecutor.execute(() -> {
                 PcmSample decoded = null;
@@ -807,7 +942,7 @@ public class MainActivity extends Activity {
                     }
                     if (decoded == null && savedUri != null && !savedUri.isEmpty()) {
                         decoded = AudioSampleDecoder.decode(this, Uri.parse(savedUri), samples[index]);
-                        PcmSampleStore.save(getFilesDir(), index, decoded);
+                        if (token == sampleLoadGeneration.get(index)) PcmSampleStore.save(getFilesDir(), index, decoded);
                     }
                 } catch (Exception error) {
                     failure = error.getMessage() == null ? "无法读取已保存音色" : error.getMessage();
@@ -817,7 +952,7 @@ public class MainActivity extends Activity {
                 mainHandler.post(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     sampleJobs--;
-                    if (token != sampleLoadGeneration[index]) { samplesSettled(); return; }
+                    if (token != sampleLoadGeneration.get(index)) { samplesSettled(); return; }
                     if (loaded != null) {
                         pcmSamples[index] = loaded;
                         samples[index] = loaded.name;
@@ -852,7 +987,7 @@ public class MainActivity extends Activity {
     private void updateSampleDescriptions() {
         for (int i = 0; i < sampleButtons.length; i++) {
             if (sampleButtons[i] != null) {
-                sampleButtons[i].setContentDescription("音色 " + (i + 1) + "，" + samples[i] + "，点击加载音频");
+                sampleButtons[i].setContentDescription("音色 " + (i + 1) + "，" + samples[i] + "，点击导入，长按恢复内置音色");
             }
         }
     }
@@ -865,6 +1000,8 @@ public class MainActivity extends Activity {
             nextId = Math.max(1L, project.optLong("nextId", 1L));
             swing = project.optBoolean("swing", false);
             locked = project.optBoolean("locked", false);
+            playMemory = cardMemoryFromJson(project.optJSONObject("playMemory"), true);
+            waitMemory = cardMemoryFromJson(project.optJSONObject("waitMemory"), false);
 
             JSONArray savedSamples = project.optJSONArray("samples");
             if (savedSamples != null) {
@@ -894,7 +1031,7 @@ public class MainActivity extends Activity {
                 card.sample = Math.max(0, Math.min(7, item.optInt("sample", 0)));
                 card.block = item.optBoolean("block", false);
                 card.unit = item.optString("unit", "BPM");
-                card.value = item.optString("value", "110.12");
+                card.value = item.optString("value", "120");
                 card.numerator = item.optString("numerator", "1");
                 card.denominator = item.optString("denominator", "1");
                 restored.add(card);
@@ -915,6 +1052,8 @@ public class MainActivity extends Activity {
             project.put("nextId", nextId);
             project.put("swing", swing);
             project.put("locked", locked);
+            project.put("playMemory", playMemory == null ? JSONObject.NULL : cardMemoryToJson(playMemory));
+            project.put("waitMemory", waitMemory == null ? JSONObject.NULL : cardMemoryToJson(waitMemory));
 
             JSONArray savedSamples = new JSONArray();
             for (int i = 0; i < 8; i++) {
@@ -1041,7 +1180,7 @@ public class MainActivity extends Activity {
         final int generation = renderGeneration.incrementAndGet();
         final ArrayList<DrumLoopRenderer.Card> plan = new ArrayList<>();
         for (CardItem item : cards) {
-            plan.add(new DrumLoopRenderer.Card(item.play, item.sample, item.block,
+            plan.add(new DrumLoopRenderer.Card(item.id, item.play, item.sample, item.block,
                     item.unit, item.value, item.numerator, item.denominator));
         }
         final PcmSample[] bank = pcmSamples.clone();
@@ -1103,7 +1242,8 @@ public class MainActivity extends Activity {
             if (hotRenderTask != null) mainHandler.removeCallbacks(hotRenderTask);
             if (saveTask != null) mainHandler.removeCallbacks(saveTask);
         }
-        for (int i = 0; i < sampleLoadGeneration.length; i++) sampleLoadGeneration[i]++;
+        if (previewPlayer != null) previewPlayer.release();
+        for (int i = 0; i < sampleLoadGeneration.length(); i++) sampleLoadGeneration.incrementAndGet(i);
         if (backendExecutor != null) backendExecutor.shutdownNow();
         if (sampleExecutor != null) sampleExecutor.shutdownNow();
         if (loopPlayer != null) loopPlayer.release();

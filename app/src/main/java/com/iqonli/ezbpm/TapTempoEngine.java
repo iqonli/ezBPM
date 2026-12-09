@@ -13,6 +13,8 @@ public final class TapTempoEngine {
     public static final long IDLE_RESET_MS = 3000L;
     public static final double TEMPO_CHANGE_RATIO = 0.20;
 
+    private static final int MAX_TEMPO_POINTS = 16;
+
     private Mode mode = Mode.NORMAL;
     private long lastTapMs = Long.MIN_VALUE;
     private int acceptedTaps;
@@ -99,7 +101,7 @@ public final class TapTempoEngine {
                 && deviates(interval, median(normalIntervals), TEMPO_CHANGE_RATIO);
         if (changed) normalIntervals.clear();
         normalIntervals.addLast(interval);
-        while (normalIntervals.size() > 7) normalIntervals.removeFirst();
+        while (normalIntervals.size() > MAX_TEMPO_POINTS) normalIntervals.removeFirst();
 
         bpm = normalIntervals.size() >= 2
                 ? 60000.0 / median(normalIntervals)
@@ -119,7 +121,7 @@ public final class TapTempoEngine {
                 && deviates(beatLength, median(swingBeatLengths), TEMPO_CHANGE_RATIO);
         if (changed) swingBeatLengths.clear();
         swingBeatLengths.addLast(beatLength);
-        while (swingBeatLengths.size() > 4) swingBeatLengths.removeFirst();
+        while (swingBeatLengths.size() > MAX_TEMPO_POINTS) swingBeatLengths.removeFirst();
 
         bpm = swingBeatLengths.size() >= 2
                 ? 60000.0 / median(swingBeatLengths)

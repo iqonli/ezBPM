@@ -88,12 +88,13 @@ public class TapTempoEngineTest {
         engine.tap(1000);
         assertEquals(120.0, engine.tap(1375).bpm, 0.001);
 
-        engine.tap(1900); // 525 ms subdivision
-        TapTempoEngine.Result reset = engine.tap(2075); // 175 ms; new pair is 700 ms
+        engine.tap(1500); // complete the previous 500 ms pair
+        engine.tap(2025); // 525 ms subdivision
+        TapTempoEngine.Result reset = engine.tap(2200); // 175 ms; new pair is 700 ms
         assertTrue(reset.tempoReset);
         assertFalse(reset.isStable());
-        engine.tap(2600);
-        TapTempoEngine.Result stable = engine.tap(2775);
+        engine.tap(2725);
+        TapTempoEngine.Result stable = engine.tap(2900);
         assertTrue(stable.isStable());
         assertEquals(60000.0 / 700.0, stable.bpm, 0.001);
     }

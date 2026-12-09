@@ -32,6 +32,9 @@ jobs:
         with:
           gradle-version: "8.13"
 
+      - name: Run backend unit tests
+        run: gradle --no-daemon --stacktrace testDebugUnitTest
+
       - name: Generate temporary signing key
         shell: bash
         run: |

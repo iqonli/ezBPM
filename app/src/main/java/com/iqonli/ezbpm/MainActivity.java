@@ -328,7 +328,8 @@ public class MainActivity extends Activity {
     private int ghostTint=WHITE;
     private final Rect targetBounds=new Rect();
     private final int[] screenPosition=new int[2],overlayOrigin=new int[2];
-    private FrameLayout overlay;
+    private FrameLayout overlay,dragVisualLayer;
+    private RecyclerView.ViewHolder dragOwner;
 
     private void installNativeSorting() {
         touchHelper=new ItemTouchHelper(new ItemTouchHelper.SimpleCallback(ItemTouchHelper.UP|ItemTouchHelper.DOWN,0) {
@@ -345,8 +346,15 @@ public class MainActivity extends Activity {
             @Override public void onSwiped(RecyclerView.ViewHolder h,int direction){}
             @Override public void onSelectedChanged(RecyclerView.ViewHolder h,int state) {
                 if(h!=null&&state==ItemTouchHelper.ACTION_STATE_DRAG) {
-                    clearInput();draggedId=h.getItemId();releaseAction=0;
+                    // ItemTouchHelper can reselect a recovering card without another handle DOWN.
+                    // Reuse that session; never overwrite references to attached shadow views.
+                    if(dragOwner==h&&ghost!=null){releaseAction=0;super.onSelectedChanged(h,state);return;}
+                    clearDragViews();
+                    clearInput();dragOwner=h;draggedId=h.getItemId();releaseAction=0;
                     overlay=(FrameLayout)getWindow().getDecorView();overlay.getLocationOnScreen(overlayOrigin);
+                    dragVisualLayer=new FrameLayout(MainActivity.this);
+                    dragVisualLayer.setClipChildren(false);dragVisualLayer.setClipToPadding(false);dragVisualLayer.setElevation(dp(24));
+                    overlay.addView(dragVisualLayer,new FrameLayout.LayoutParams(-1,-1));
                     ghost=snapshot(h.itemView,dp(24));
                     dragGrabX=pointerX-screenPosition[0];ghost.setPivotX(dragGrabX);ghost.setPivotY(pointerY-screenPosition[1]);
                     fabGhost=snapshot(addButton,dp(40));
@@ -357,7 +365,8 @@ public class MainActivity extends Activity {
             }
             @Override public void onChildDraw(Canvas canvas,RecyclerView r,RecyclerView.ViewHolder h,float dx,float dy,int state,boolean active) {
                 super.onChildDraw(canvas,r,h,dx,dy,state,active);
-                if(h.getItemId()==draggedId&&ghost!=null) {
+                if(h==dragOwner&&ghost!=null) {
+                    h.itemView.setAlpha(0f);
                     h.itemView.getLocationOnScreen(screenPosition);overlay.getLocationOnScreen(overlayOrigin);
                     int itemX=screenPosition[0],itemY=screenPosition[1];
                     int action=active?dropAction():0;
@@ -373,8 +382,8 @@ public class MainActivity extends Activity {
                 return releaseAction==1?0:super.getAnimationDuration(r,type,dx,dy);
             }
             @Override public void clearView(RecyclerView r,RecyclerView.ViewHolder holder) {
-                super.clearView(r,holder);holder.itemView.setAlpha(releaseAction==1&&holder.getItemId()==draggedId?0f:(editable()?1f:.55f));
-                if(holder.getItemId()==draggedId)finishNativeDrag();
+                super.clearView(r,holder);holder.itemView.setAlpha(releaseAction==1&&holder==dragOwner?0f:(editable()?1f:.55f));
+                if(holder==dragOwner)finishNativeDrag();
             }
         });
         touchHelper.attachToRecyclerView(list);
@@ -405,7 +414,7 @@ public class MainActivity extends Activity {
         view.draw(new Canvas(bitmap));
         android.widget.ImageView image=new android.widget.ImageView(this);image.setImageBitmap(bitmap);
         view.getLocationOnScreen(screenPosition);
-        overlay.addView(image,new FrameLayout.LayoutParams(view.getWidth(),view.getHeight()));
+        dragVisualLayer.addView(image,new FrameLayout.LayoutParams(view.getWidth(),view.getHeight()));
         image.setX(screenPosition[0]-overlayOrigin[0]);image.setY(screenPosition[1]-overlayOrigin[1]);image.setElevation(elevation);
         return image;
     }
@@ -454,7 +463,9 @@ public class MainActivity extends Activity {
     }
     private void finishNativeDrag() {
         long id=draggedId;int action=releaseAction;
+        RecyclerView.ViewHolder owner=dragOwner;
         clearDragViews();
+        if(action==1&&owner!=null)owner.itemView.setAlpha(0f);
         // Wait for ItemTouchHelper to finish its return and clear its selection before changing the dataset.
         list.post(()->{
             int position=-1;for(int i=0;i<cards.size();i++)if(cards.get(i).id==id){position=i;break;}
@@ -470,12 +481,18 @@ public class MainActivity extends Activity {
     }
     private void clearDragViews() {
         if(scaleAnimation!=null)scaleAnimation.cancel();if(opacityAnimation!=null)opacityAnimation.cancel();if(tintAnimation!=null)tintAnimation.cancel();
-        ghostTint=WHITE;
-        if(ghost!=null){((ViewGroup)ghost.getParent()).removeView(ghost);ghost.setImageDrawable(null);}
-        if(fabGhost!=null){((ViewGroup)fabGhost.getParent()).removeView(fabGhost);fabGhost.setImageDrawable(null);}
-        if(dropPanel!=null)pageHost.removeView(dropPanel);
-        ghost=null;fabGhost=null;dropPanel=null;draggedId=NO_CARD;hoverAction=0;releaseAction=0;
-        addButton.setVisibility(View.VISIBLE);
+        scaleAnimation=null;opacityAnimation=null;tintAnimation=null;ghostTint=WHITE;
+        if(ghost!=null)ghost.setImageDrawable(null);
+        if(fabGhost!=null)fabGhost.setImageDrawable(null);
+        // Remove the ownership container as a unit, including any superseded child.
+        if(dragVisualLayer!=null){
+            dragVisualLayer.removeAllViews();
+            if(dragVisualLayer.getParent() instanceof ViewGroup)((ViewGroup)dragVisualLayer.getParent()).removeView(dragVisualLayer);
+        }
+        if(dropPanel!=null&&dropPanel.getParent() instanceof ViewGroup)((ViewGroup)dropPanel.getParent()).removeView(dropPanel);
+        if(dragOwner!=null)dragOwner.itemView.setAlpha(editable()?1f:.55f);
+        dragOwner=null;dragVisualLayer=null;ghost=null;fabGhost=null;dropPanel=null;draggedId=NO_CARD;hoverAction=0;releaseAction=0;
+        if(addButton!=null)addButton.setVisibility(View.VISIBLE);
     }
     @Override protected void onPause(){
         if(draggedId!=NO_CARD){releaseAction=0;touchHelper.attachToRecyclerView(null);clearDragViews();touchHelper.attachToRecyclerView(list);}
@@ -535,7 +552,7 @@ public class MainActivity extends Activity {
         TextView slash=label("/",18,MUTED);slash.setGravity(Gravity.CENTER);line.addView(slash,lp(18,48));
         line.addView(denominator,lp(54,48));card.addView(line,lp(-1,48));
         TextView result=label("",13,MUTED);result.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
-        card.addView(result,lp(-1,28));card.addView(new View(this),lp(-1,20));waitResult(item,result);
+        card.addView(result,lp(-1,24));waitResult(item,result);
         watch(value,x->{item.value=x;waitResult(item,result);});
         watch(numerator,x->{item.numerator=x;waitResult(item,result);});
         watch(denominator,x->{item.denominator=x;waitResult(item,result);});

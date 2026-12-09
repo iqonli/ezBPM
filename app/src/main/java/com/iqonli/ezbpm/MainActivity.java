@@ -3,6 +3,8 @@ package com.iqonli.ezbpm;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.database.Cursor;
@@ -19,6 +21,7 @@ import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -28,6 +31,8 @@ import android.text.InputType;
 import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.Choreographer;
+import android.view.Display;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
@@ -57,6 +62,8 @@ import androidx.recyclerview.widget.ItemTouchHelper;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.Locale;
 
 /** Existing ezBPM UI with independent native tempo, decoding, scheduling and playback engines. */
@@ -65,6 +72,9 @@ public class MainActivity extends Activity {
     private static final int FG = 0xFF333333, MUTED = 0xFF777777;
     private static final int BLUE = 0xFF1976D2, ACCENT = 0xFF2196F3;
     private static final int LINE = 0xFFE7E7E7;
+    private static final int GREEN = 0xFF4CAF50;
+    private static final int HAPTIC_BUTTON = 0, HAPTIC_TOGGLE = 1, HAPTIC_ACTION = 2;
+    private static final int HAPTIC_CONFIRM = 3, HAPTIC_DELETE = 4, HAPTIC_TAP = 5;
     private final ArrayList<CardItem> cards = new ArrayList<>();
     private final String[] samples = {"Kick", "Snare", "Closed hat", "Open hat", "Clap", "Rim", "Tom", "Shaker"};
     private long nextId = 1;
@@ -81,7 +91,9 @@ public class MainActivity extends Activity {
     private CardAdapter adapter;
     private Button renderButton, playButton;
     private final Button[] sampleButtons = new Button[8];
-    private ImageButton addButton;
+    private ImageButton addButton, loopEditorButton;
+    private boolean multiSelectMode;
+    private final Set<Long> selectedCardIds = new HashSet<>();
 
     // Backend state. These fields do not create or restyle any views.
     private final String[] sampleUris = new String[8];
@@ -90,11 +102,11 @@ public class MainActivity extends Activity {
     private SamplePreviewPlayer previewPlayer;
     private final float[] sampleLevels = new float[8];
     private final int[] sampleShades = {-1,-1,-1,-1,-1,-1,-1,-1};
-    private final Runnable visualTask = new Runnable() {
-        @Override public void run() {
-            if (!playing || !drumPage || mainHandler == null) return;
+    private final Choreographer.FrameCallback visualFrameCallback = new Choreographer.FrameCallback() {
+        @Override public void doFrame(long frameTimeNanos) {
+            if (!playing || !drumPage || isFinishing() || isDestroyed()) return;
             updatePlaybackVisuals();
-            mainHandler.postDelayed(this, 33);
+            Choreographer.getInstance().postFrameCallback(this);
         }
     };
     private PcmSample[] pcmSamples;
@@ -216,6 +228,14 @@ public class MainActivity extends Activity {
         int barHeight = compact() ? 48 : 56;
         LinearLayout bar = row(); bar.setPadding(dp(20), 0, dp(12), 0); bar.setBackgroundColor(0xFFFAFAFA);
         bar.addView(label("ezBPM", 21, FG), lp(0, barHeight, 1));
+        loopEditorButton = new ImageButton(this);
+        loopEditorButton.setImageResource(R.drawable.ic_edit);
+        loopEditorButton.setImageTintList(ColorStateList.valueOf(FG));
+        loopEditorButton.setBackgroundResource(selectable());
+        loopEditorButton.setContentDescription("编辑Loop");
+        installHaptics(loopEditorButton, HAPTIC_ACTION);
+        loopEditorButton.setOnClickListener(v -> showLoopEditor());
+        bar.addView(loopEditorButton, lp(40, 40));
         root.addView(bar, lp(-1, barHeight));
         LinearLayout tabBar = row(); tabBar.setBackgroundColor(WHITE); tabBar.setElevation(dp(2));
         for (int i = 0; i < 2; i++) {
@@ -225,16 +245,18 @@ public class MainActivity extends Activity {
             tabs[i].setGravity(Gravity.CENTER); tabs[i].setTypeface(Typeface.create("sans-serif-medium", 0));
             cell.addView(tabs[i], lp(-1, 0, 1));
             indicators[i] = new View(this); cell.addView(indicators[i], lp(-1, 3));
-            cell.setOnClickListener(v -> { if (drumPage != (index == 1)) { clearInput(); drumPage = index == 1; renderPage(); } });
+            installHaptics(cell, HAPTIC_TOGGLE);
+            cell.setOnClickListener(v -> { if (drumPage != (index == 1)) { if (multiSelectMode) exitMultiSelect(); clearInput(); drumPage = index == 1; renderPage(); } });
             tabBar.addView(cell, lp(0, 48, 1));
         }
         root.addView(tabBar, lp(-1, 48));
         pageHost = new FrameLayout(this); root.addView(pageHost, lp(-1, 0, 1));
-        setContentView(root); root.requestFocus(); renderPage();
+        setContentView(root); root.requestFocus(); requestHighestRefreshRate(); renderPage();
     }
 
     private void renderPage() {
         pageHost.removeAllViews(); tapValue = null; beatMarks = null;
+        if (loopEditorButton != null) loopEditorButton.setVisibility(drumPage ? View.VISIBLE : View.GONE);
         for (int i = 0; i < 2; i++) {
             boolean active = drumPage == (i == 1);
             tabs[i].setTextColor(active ? BLUE : MUTED);
@@ -267,7 +289,7 @@ public class MainActivity extends Activity {
             setTapResult(result.isStable() ? result.bpm : null);
             beatMarks.invalidate();
             scheduleTapIdleReset();
-            v.performHapticFeedback(android.os.Build.VERSION.SDK_INT>=30?HapticFeedbackConstants.REJECT:HapticFeedbackConstants.LONG_PRESS);
+            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
         });
 
         LinearLayout dock = column(); dock.setPadding(dp(12), dp(8), dp(12), dp(8));
@@ -361,8 +383,10 @@ public class MainActivity extends Activity {
         LinearLayout transport = column(); transport.setPadding(dp(12), dp(8), dp(12), dp(10)); transport.setBackgroundColor(WHITE);
         LinearLayout controls = row();
         renderButton = button(locked ? "锁定" : "热渲染", false); swap(renderButton);
+        installHaptics(renderButton, HAPTIC_TOGGLE);
         controls.addView(renderButton, lp(0, 48, 1));
-        playButton = button(playing ? "暂停" : "Play loop", true); playIcon(playButton);
+        playButton = button(playing ? "Stop" : "Play loop", true); playIcon(playButton);
+        installHaptics(playButton, () -> playing ? HAPTIC_ACTION : HAPTIC_CONFIRM);
         controls.addView(playButton, lp(0, 48, 1)); transport.addView(controls);
         strip.addView(transport, compact() ? lp(0, -2, 1) : lp(-1, -2));
         renderButton.setOnClickListener(v -> {
@@ -387,17 +411,68 @@ public class MainActivity extends Activity {
         adapter = new CardAdapter(); list.setAdapter(adapter);
         editor.addView(list, new FrameLayout.LayoutParams(-1, -1));
         installNativeSorting();
-        addButton = new ImageButton(this); addButton.setImageResource(R.drawable.ic_add);
-        addButton.setImageTintList(ColorStateList.valueOf(WHITE)); addButton.setContentDescription("在底部添加卡片");
-        GradientDrawable circle = shape(ACCENT, 28);
-        addButton.setBackground(new RippleDrawable(ColorStateList.valueOf(0x55FFFFFF), circle, null));
-        addButton.setElevation(dp(6)); addButton.setOnClickListener(v -> showAdd());
+        addButton = new ImageButton(this);
+        addButton.setImageTintList(ColorStateList.valueOf(WHITE));
+        addButton.setElevation(dp(6));
+        installHaptics(addButton, () -> multiSelectMode ? HAPTIC_DELETE : HAPTIC_ACTION);
+        addButton.setOnClickListener(v -> { if (multiSelectMode) deleteSelectedCards(); else showAdd(); });
         FrameLayout.LayoutParams fab = new FrameLayout.LayoutParams(dp(56), dp(56), Gravity.BOTTOM | Gravity.END);
         fab.setMargins(0, 0, dp(20), dp(20)); editor.addView(addButton, fab);
+        updateFab();
         updatePlayback();
     }
 
     private boolean editable() { return !(locked && playing); }
+
+    private void enterMultiSelect(long id) {
+        if (!editable()) return;
+        multiSelectMode = true;
+        selectedCardIds.clear();
+        selectedCardIds.add(id);
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+        if (adapter != null) adapter.notifyDataSetChanged();
+        updateFab();
+    }
+
+    private void toggleCardSelection(long id) {
+        if (!multiSelectMode || !editable()) return;
+        if (!selectedCardIds.add(id)) selectedCardIds.remove(id);
+        if (adapter != null) adapter.notifyDataSetChanged();
+        updateFab();
+    }
+
+    private void exitMultiSelect() {
+        if (!multiSelectMode) return;
+        multiSelectMode = false;
+        selectedCardIds.clear();
+        if (adapter != null) adapter.notifyDataSetChanged();
+        updateFab();
+    }
+
+    private void deleteSelectedCards() {
+        if (!editable() || selectedCardIds.isEmpty()) return;
+        for (int i = cards.size() - 1; i >= 0; i--) {
+            if (selectedCardIds.contains(cards.get(i).id)) {
+                cards.remove(i);
+                if (adapter != null) adapter.notifyItemRemoved(i);
+            }
+        }
+        selectedCardIds.clear();
+        multiSelectMode = false;
+        updateFab();
+        onProjectEdited();
+    }
+
+    private void updateFab() {
+        if (addButton == null) return;
+        int color = multiSelectMode ? 0xFFD32F2F : ACCENT;
+        addButton.setImageResource(multiSelectMode ? R.drawable.ic_delete_fab : R.drawable.ic_add);
+        addButton.setBackground(new RippleDrawable(ColorStateList.valueOf(0x55FFFFFF), shape(color, 28), null));
+        addButton.setContentDescription(multiSelectMode ? "删除已选卡片" : "在底部添加卡片");
+        addButton.setEnabled(editable() && (!multiSelectMode || !selectedCardIds.isEmpty()));
+        addButton.setAlpha(addButton.isEnabled() ? 1f : .4f);
+    }
+
     private void updateSampleButtonInteraction() {
         for (Button sample : sampleButtons) if (sample != null) {
             sample.setEnabled(true);
@@ -407,15 +482,13 @@ public class MainActivity extends Activity {
     }
     private void updatePlayback() {
         if (playButton != null) {
-            playButton.setText(playing ? "暂停" : "Play loop");
+            playButton.setText(playing ? "Stop" : "Play loop");
             playIcon(playButton);
         }
         if (renderButton != null) renderButton.setEnabled(!playing);
+        if (loopEditorButton != null) loopEditorButton.setEnabled(editable());
         updateSampleButtonInteraction();
-        if (addButton != null) {
-            addButton.setEnabled(editable());
-            addButton.setAlpha(editable() ? 1f : .4f);
-        }
+        updateFab();
         if (adapter != null) adapter.notifyDataSetChanged();
         syncVisualUpdates();
     }
@@ -453,7 +526,7 @@ public class MainActivity extends Activity {
 
             ImageButton drag = new ImageButton(MainActivity.this);
             drag.setImageResource(R.drawable.ic_drag); drag.setImageTintList(ColorStateList.valueOf(0xFFBBBBBB));
-            ClipDrawable progressFill = new ClipDrawable(shape(0xFF4CAF50, 0), Gravity.TOP, ClipDrawable.VERTICAL);
+            ClipDrawable progressFill = new ClipDrawable(shape(GREEN, 0), Gravity.TOP, ClipDrawable.VERTICAL);
             LayerDrawable handleLayers = new LayerDrawable(new Drawable[]{new ColorDrawable(Color.TRANSPARENT), progressFill});
             drag.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22000000), handleLayers, shape(WHITE, 0)));
             drag.setPadding(dp(10), 0, dp(10), 0);
@@ -466,15 +539,39 @@ public class MainActivity extends Activity {
             return new CardHolder(card, content, watermark, drag, progressFill);
         }
         @Override public void onBindViewHolder(CardHolder h, int p) {
-            h.content.removeAllViews(); CardItem item = cards.get(p);
+            h.content.removeAllViews();
+            CardItem item = cards.get(p);
             h.watermark.setText(item.play ? "PLAY" : "WAIT");
             h.drag.setContentDescription((item.play ? "PLAY" : "WAIT") + "，卡片 " + item.id);
-            installDrag(h);
+            h.card.setOnLongClickListener(v -> { if (!editable()) return false; enterMultiSelect(item.id); return true; });
+            h.card.setOnClickListener(v -> {
+                if (multiSelectMode) { v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); toggleCardSelection(item.id); }
+            });
+            if (multiSelectMode) {
+                boolean selected = selectedCardIds.contains(item.id);
+                h.drag.setImageResource(selected ? R.drawable.ic_check_box : R.drawable.ic_check_box_outline_blank);
+                h.drag.setImageTintList(ColorStateList.valueOf(selected ? BLUE : MUTED));
+                h.drag.setOnTouchListener(null);
+                h.drag.setOnClickListener(v -> toggleCardSelection(item.id));
+                installHaptics(h.drag, HAPTIC_TOGGLE);
+            } else {
+                h.drag.setImageResource(R.drawable.ic_drag);
+                h.drag.setImageTintList(ColorStateList.valueOf(0xFFBBBBBB));
+                h.drag.setOnClickListener(null);
+                h.drag.setOnTouchListener(null);
+                installDrag(h);
+            }
             if (item.play) buildPlay(h.content, item); else buildWait(h.content, item);
             LoopPlaybackEngine.PlaybackPosition position = loopPlayer == null ? null : loopPlayer.getPlaybackPosition();
-            float progress = position == null ? 0f : position.loop.cardProgress(item.id, position.frame);
+            float progress = position == null || !playing ? 0f : position.loop.cardProgress(item.id, position.frame);
             h.progressFill.setLevel(Math.round(progress * 10000f));
-            enableTree(h.card, editable()); h.card.setAlpha(item.id == draggedId ? 0f : (editable() ? 1f : .55f));
+            enableTree(h.card, editable() && !multiSelectMode);
+            h.card.setEnabled(editable());
+            h.card.setClickable(multiSelectMode);
+            h.card.setLongClickable(editable());
+            h.drag.setEnabled(editable());
+            h.drag.setClickable(true);
+            h.card.setAlpha(item.id == draggedId ? 0f : (editable() ? 1f : .55f));
         }
     }
 
@@ -498,7 +595,7 @@ public class MainActivity extends Activity {
         touchHelper=new ItemTouchHelper(new ItemTouchHelper.SimpleCallback(ItemTouchHelper.UP|ItemTouchHelper.DOWN,0) {
             @Override public boolean isLongPressDragEnabled(){return false;}
             @Override public boolean isItemViewSwipeEnabled(){return false;}
-            @Override public int getMovementFlags(RecyclerView r,RecyclerView.ViewHolder h){return editable()?super.getMovementFlags(r,h):0;}
+            @Override public int getMovementFlags(RecyclerView r,RecyclerView.ViewHolder h){return editable()&&!multiSelectMode?super.getMovementFlags(r,h):0;}
             @Override public boolean onMove(RecyclerView r,RecyclerView.ViewHolder source,RecyclerView.ViewHolder target) {
                 if(!editable()||hoverAction!=0)return false;
                 int a=source.getBindingAdapterPosition(),b=target.getBindingAdapterPosition();
@@ -543,7 +640,9 @@ public class MainActivity extends Activity {
                 return hoverAction!=0?0:super.interpolateOutOfBoundsScroll(r,size,out,total,elapsed);
             }
             @Override public long getAnimationDuration(RecyclerView r,int type,float dx,float dy) {
-                return releaseAction==1?0:super.getAnimationDuration(r,type,dx,dy);
+                if (releaseAction == 1) return 0;
+                if (releaseAction == 2) return 100;
+                return super.getAnimationDuration(r,type,dx,dy);
             }
             @Override public void clearView(RecyclerView r,RecyclerView.ViewHolder holder) {
                 super.clearView(r,holder);holder.itemView.setAlpha(releaseAction==1&&holder==dragOwner?0f:(editable()?1f:.55f));
@@ -557,7 +656,7 @@ public class MainActivity extends Activity {
         holder.drag.setOnTouchListener((v,e)->{
             switch(e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
-                    if(!editable()||draggedId!=NO_CARD)return false;
+                    if(!editable()||multiSelectMode||draggedId!=NO_CARD)return false;
                     down[0]=e.getRawX();down[1]=e.getRawY();armed[0]=true;
                     v.getParent().requestDisallowInterceptTouchEvent(true);return true;
                 case MotionEvent.ACTION_MOVE:
@@ -669,7 +768,7 @@ public class MainActivity extends Activity {
         syncVisualUpdates();
     }
     @Override protected void onPause(){
-        if(mainHandler!=null)mainHandler.removeCallbacks(visualTask);
+        Choreographer.getInstance().removeFrameCallback(visualFrameCallback);
         if(previewPlayer!=null)previewPlayer.stop();
         if(draggedId!=NO_CARD){releaseAction=0;touchHelper.attachToRecyclerView(null);clearDragViews();touchHelper.attachToRecyclerView(list);}
         super.onPause();
@@ -815,13 +914,15 @@ public class MainActivity extends Activity {
         Toast.makeText(this,"音色 "+(slot+1)+" 已恢复内置音色",Toast.LENGTH_SHORT).show();
     }
     private void syncVisualUpdates(){
-        if(mainHandler==null)return;mainHandler.removeCallbacks(visualTask);
+        Choreographer choreographer = Choreographer.getInstance();
+        choreographer.removeFrameCallback(visualFrameCallback);
         if(playing&&drumPage&&sampleButtons[0]!=null){
             for(int i=0;i<sampleShades.length;i++)sampleShades[i]=-1;
-            mainHandler.post(visualTask);return;
+            choreographer.postFrameCallback(visualFrameCallback);
+            return;
         }
         resetSampleMeters();
-        if(loopPlayer!=null&&loopPlayer.isRunning())updateCardProgress();else resetCardProgress();
+        resetCardProgress();
     }
     private void updatePlaybackVisuals(){
         if(loopPlayer==null)return;
@@ -865,9 +966,9 @@ public class MainActivity extends Activity {
 
     private void chooseSampleFile(int sample) {
         importing = sample;
-        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("audio/*")
+        Intent intent = new Intent(Intent.ACTION_GET_CONTENT).setType("audio/*")
                 .addCategory(Intent.CATEGORY_OPENABLE)
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         try { startActivityForResult(intent, 100); }
         catch (android.content.ActivityNotFoundException e) {
             importing = -1;
@@ -883,21 +984,6 @@ public class MainActivity extends Activity {
 
         Uri uri = data.getData();
         String name = getDisplayName(uri);
-        int grantFlags = data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-        final boolean persistedUri;
-        if ((grantFlags & Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0) {
-            boolean persisted = false;
-            try {
-                getContentResolver().takePersistableUriPermission(uri, grantFlags);
-                persisted = true;
-            } catch (SecurityException ignored) {
-                // The decoded PCM cache below keeps this slot available across restarts.
-            }
-            persistedUri = persisted;
-        } else {
-            persistedUri = false;
-        }
-
         final int slot = sample;
         final int token = sampleLoadGeneration.incrementAndGet(slot);
         sampleJobs++;
@@ -925,7 +1011,7 @@ public class MainActivity extends Activity {
                 }
                 pcmSamples[slot] = loaded;
                 samples[slot] = name;
-                sampleUris[slot] = persistedUri ? uri.toString() : null;
+                sampleUris[slot] = null;
                 updateSampleDescriptions();
                 saveProjectNow();
                 scheduleHotRender();
@@ -1163,8 +1249,10 @@ public class MainActivity extends Activity {
             hotRenderTask = null;
             renderGeneration.incrementAndGet();
             if (renderFuture != null) renderFuture.cancel(true);
-            startPending = false; hotRenderInFlight = false; waitingForSamples = false;
-            loopPlayer.pause();
+            startPending = false;
+            hotRenderInFlight = false;
+            waitingForSamples = false;
+            loopPlayer.stop();
             playing = false;
             updatePlayback();
             return;
@@ -1173,24 +1261,12 @@ public class MainActivity extends Activity {
             if (hotRenderTask != null) mainHandler.removeCallbacks(hotRenderTask);
             hotRenderTask = null;
             renderGeneration.incrementAndGet();
-            startPending = false; waitingForSamples = false;
+            startPending = false;
+            waitingForSamples = false;
             if (renderFuture != null) renderFuture.cancel(true);
             return;
         }
         if (sampleJobs > 0) { renderLoopAsync(true); return; }
-        if (loopPlayer.isPaused()) {
-            if (renderPlanInvalid || hotRenderTask != null || hotRenderInFlight || waitingForSamples) {
-                if (hotRenderTask != null) mainHandler.removeCallbacks(hotRenderTask);
-                hotRenderTask = null;
-                hotRenderInFlight = false;
-                renderLoopAsync(true);
-            } else {
-                loopPlayer.resume();
-                playing = true;
-                updatePlayback();
-            }
-            return;
-        }
         if (hotRenderTask != null) mainHandler.removeCallbacks(hotRenderTask);
         hotRenderTask = null;
         renderLoopAsync(true);
@@ -1239,7 +1315,7 @@ public class MainActivity extends Activity {
                         playing = false;
                         updatePlayback();
                     }
-                    Toast.makeText(this, "无法渲染循环：" + errorMessage, Toast.LENGTH_LONG).show();
+                    if (startWhenReady) Toast.makeText(this, "无法渲染循环：" + errorMessage, Toast.LENGTH_LONG).show();
                     return;
                 }
                 if (startWhenReady) {
@@ -1266,7 +1342,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         playing=false;
-        if(mainHandler!=null)mainHandler.removeCallbacks(visualTask);
+        Choreographer.getInstance().removeFrameCallback(visualFrameCallback);
         renderGeneration.incrementAndGet();
         startPending = false;
         hotRenderInFlight = false;
@@ -1298,19 +1374,22 @@ public class MainActivity extends Activity {
         b.setPadding(dp(12), 0, dp(12), 0); b.setStateListAnimator(null); b.setElevation(0);
         b.setTextColor(primary ? WHITE : FG);
         b.setBackgroundTintList(new ColorStateList(new int[][]{new int[]{-android.R.attr.state_enabled}, new int[]{}}, new int[]{0xFFE0E0E0, primary ? ACCENT : 0xFFEEEEEE}));
+        installHaptics(b, HAPTIC_BUTTON);
         return b;
     }
     private Button textButton(String text) {
         Button b = new Button(this, null, android.R.attr.borderlessButtonStyle); b.setText(text); b.setAllCaps(false);
         b.setTextSize(14); b.setTextColor(BLUE); b.setMinWidth(0); b.setMinimumWidth(0);
-        b.setMinHeight(0); b.setMinimumHeight(0); b.setPadding(dp(8), 0, dp(8), 0); return b;
+        b.setMinHeight(0); b.setMinimumHeight(0); b.setPadding(dp(8), 0, dp(8), 0);
+        installHaptics(b, HAPTIC_TOGGLE);
+        return b;
     }
     private void swap(Button b) {
         b.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, icon(R.drawable.ic_swap_horiz, MUTED), null);
         b.setCompoundDrawablePadding(dp(4));
     }
     private void playIcon(Button b) {
-        b.setCompoundDrawablesRelativeWithIntrinsicBounds(icon(playing ? R.drawable.ic_pause : R.drawable.ic_play, WHITE), null, null, null);
+        b.setCompoundDrawablesRelativeWithIntrinsicBounds(icon(playing ? R.drawable.ic_stop : R.drawable.ic_play, WHITE), null, null, null);
         b.setCompoundDrawablePadding(dp(4));
     }
     private Drawable icon(int resource, int color) { Drawable d = getDrawable(resource).mutate(); d.setTint(color); return d; }
@@ -1355,5 +1434,138 @@ public class MainActivity extends Activity {
         }
         return super.dispatchTouchEvent(e);
     }
+    private int dp(float n) { return Math.round(n * getResources().getDisplayMetrics().density); }    
+    @Override public void onBackPressed() {
+        if (multiSelectMode) { exitMultiSelect(); return; }
+        super.onBackPressed();
+    }
+
+    private void requestHighestRefreshRate() {
+        if (Build.VERSION.SDK_INT < 23) return;
+        Display display = getWindowManager().getDefaultDisplay();
+        Display.Mode current = display.getMode(), best = current;
+        for (Display.Mode mode : display.getSupportedModes()) {
+            if (mode.getPhysicalWidth() == current.getPhysicalWidth()
+                    && mode.getPhysicalHeight() == current.getPhysicalHeight()
+                    && mode.getRefreshRate() > best.getRefreshRate()) best = mode;
+        }
+        if (best.getModeId() != current.getModeId()) {
+            WindowManager.LayoutParams attributes = getWindow().getAttributes();
+            attributes.preferredDisplayModeId = best.getModeId();
+            getWindow().setAttributes(attributes);
+        }
+    }
+
+    private void installHaptics(View view, int kind) { installHaptics(view, () -> kind); }
+
+    private void installHaptics(View view, java.util.function.IntSupplier kind) {
+        final float[] down = new float[2];
+        final long[] downTime = new long[1];
+        final boolean[] moved = new boolean[1];
+        view.setHapticFeedbackEnabled(true);
+        view.setOnTouchListener((v, event) -> {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    down[0] = event.getX(); down[1] = event.getY();
+                    downTime[0] = event.getEventTime(); moved[0] = false; break;
+                case MotionEvent.ACTION_MOVE:
+                    if (Math.hypot(event.getX() - down[0], event.getY() - down[1])
+                            > android.view.ViewConfiguration.get(this).getScaledTouchSlop()) moved[0] = true;
+                    break;
+                case MotionEvent.ACTION_UP:
+                    if (!moved[0] && v.isEnabled()
+                            && event.getEventTime() - downTime[0] < android.view.ViewConfiguration.getLongPressTimeout())
+                        performHaptic(v, kind.getAsInt());
+                    break;
+                case MotionEvent.ACTION_CANCEL: moved[0] = true; break;
+            }
+            return false;
+        });
+    }
+
+    private void performHaptic(View view, int kind) {
+        int feedback;
+        switch (kind) {
+            case HAPTIC_TAP: feedback = HapticFeedbackConstants.KEYBOARD_TAP; break;
+            case HAPTIC_TOGGLE: feedback = HapticFeedbackConstants.CLOCK_TICK; break;
+            case HAPTIC_ACTION: feedback = HapticFeedbackConstants.CONTEXT_CLICK; break;
+            case HAPTIC_CONFIRM:
+                feedback = Build.VERSION.SDK_INT >= 30 ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.VIRTUAL_KEY; break;
+            case HAPTIC_DELETE:
+                feedback = Build.VERSION.SDK_INT >= 30 ? HapticFeedbackConstants.REJECT : HapticFeedbackConstants.CONTEXT_CLICK; break;
+            default: feedback = HapticFeedbackConstants.VIRTUAL_KEY; break;
+        }
+        view.performHapticFeedback(feedback);
+    }
+
+    private void showLoopEditor() {
+        if (!drumPage || !editable()) return;
+        String remembered = getPreferences(MODE_PRIVATE).getString("loop_editor_format", "JSON");
+        LoopFormatCodec.Format initial = "TEXT".equalsIgnoreCase(remembered) ? LoopFormatCodec.Format.TEXT : LoopFormatCodec.Format.JSON;
+        ArrayList<LoopFormatCodec.Command> commands = new ArrayList<>();
+        for (CardItem item : cards) commands.add(item.play
+                ? LoopFormatCodec.Command.play(item.block ? "block" : "await", item.sample + 1)
+                : LoopFormatCodec.Command.waitFor(item.value, item.unit, item.numerator, item.denominator));
+
+        LinearLayout content = column();
+        content.setPadding(dp(12), 0, dp(12), dp(8));
+        EditText input = new EditText(this);
+        input.setTypeface(Typeface.MONOSPACE); input.setTextSize(12); input.setTextColor(FG);
+        input.setMinLines(8); input.setMaxLines(18); input.setGravity(Gravity.TOP | Gravity.START);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        input.setHorizontallyScrolling(false);
+        input.setText(initial == LoopFormatCodec.Format.JSON ? LoopFormatCodec.toJson(commands) : LoopFormatCodec.toText(commands));
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true); scroll.addView(input, new ScrollView.LayoutParams(-1, -2));
+        content.addView(scroll, lp(-1, compact() ? 240 : 300));
+
+        LinearLayout actions = row();
+        Button convert = button("转换", false), copy = button("复制", false), paste = button("粘贴", false), confirm = button("确认", false);
+        actions.addView(convert, lp(0, 48, 1)); actions.addView(copy, lp(0, 48, 1));
+        actions.addView(paste, lp(0, 48, 1)); actions.addView(confirm, lp(0, 48, 1));
+        content.addView(actions, lp(-1, 48));
+
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("编辑Loop").setView(content).create();
+        ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        convert.setOnClickListener(v -> {
+            try {
+                input.setText(LoopFormatCodec.convert(input.getText().toString()));
+                input.setSelection(0); input.setError(null); scroll.scrollTo(0, 0);
+            } catch (IllegalArgumentException error) { input.setError(error.getMessage()); }
+        });
+        copy.setOnClickListener(v -> {
+            if (clipboard != null) clipboard.setPrimaryClip(ClipData.newPlainText("ezBPM Loop", input.getText().toString()));
+        });
+        paste.setOnClickListener(v -> {
+            if (clipboard == null || clipboard.getPrimaryClip() == null || clipboard.getPrimaryClip().getItemCount() == 0) return;
+            CharSequence pasted = clipboard.getPrimaryClip().getItemAt(0).coerceToText(this);
+            input.setText(pasted == null ? "" : pasted); input.setSelection(0); input.setError(null); scroll.scrollTo(0, 0);
+        });
+        confirm.setOnClickListener(v -> {
+            try {
+                LoopFormatCodec.Parsed parsed = LoopFormatCodec.parse(input.getText().toString());
+                ArrayList<CardItem> staged = new ArrayList<>(parsed.commands.size());
+                long stagedNextId = nextId;
+                for (LoopFormatCodec.Command command : parsed.commands) {
+                    CardItem item = new CardItem(stagedNextId++, command.play);
+                    if (command.play) { item.sample = command.sample - 1; item.block = command.block; }
+                    else {
+                        item.value = command.value; item.unit = command.unit.equals("bpm") ? "BPM" : "ms";
+                        item.numerator = command.numerator; item.denominator = command.denominator;
+                    }
+                    staged.add(item);
+                }
+                cards.clear(); cards.addAll(staged); nextId = stagedNextId;
+                selectedCardIds.clear(); multiSelectMode = false;
+                getPreferences(MODE_PRIVATE).edit().putString("loop_editor_format", parsed.format.name()).apply();
+                updateFab();
+                if (adapter != null) adapter.notifyDataSetChanged();
+                onProjectEdited(); saveProjectNow(); dialog.dismiss();
+            } catch (IllegalArgumentException error) { input.setError(error.getMessage()); }
+        });
+        dialog.show(); input.clearFocus(); content.requestFocus();
+        if (dialog.getWindow() != null) dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+    }
+
     private int dp(float n) { return Math.round(n * getResources().getDisplayMetrics().density); }
 }

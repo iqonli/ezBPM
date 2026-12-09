@@ -134,7 +134,7 @@ public final class LoopFormatCodec {
                 if(parts.length!=5)throw lineError(i,"WAIT 必须包含 type、value、unit、numerator、denominator");
                 String unit=parts[2].toLowerCase(Locale.ROOT);
                 if(!"bpm".equals(unit)&&!"ms".equals(unit))throw lineError(i,"unit 只能是 bpm 或 ms");
-                validateWait(parts[1],parts[3],parts[4],i);
+                validateWaitLine(parts[1],parts[3],parts[4],i);
                 commands.add(Command.waitFor(number(parts[1]),unit,number(parts[3]),number(parts[4])));
             } else throw lineError(i,"type 只能是 play 或 wait");
         }
@@ -197,7 +197,7 @@ public final class LoopFormatCodec {
         } catch(NumberFormatException error) { throw itemError(index,"value、numerator、denominator 必须是有限数字"); }
     }
 
-    private static void validateWait(String value,String numerator,String denominator,int line) {
+    private static void validateWaitLine(String value,String numerator,String denominator,int line) {
         try {
             BigDecimal v=new BigDecimal(value), n=new BigDecimal(numerator), d=new BigDecimal(denominator);
             if(v.signum()<=0)throw lineError(line,"value 必须大于 0");

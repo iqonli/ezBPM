@@ -1570,6 +1570,4 @@ public class MainActivity extends Activity {
         dialog.show(); input.clearFocus(); content.requestFocus();
         if (dialog.getWindow() != null) dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
     }
-
-    private int dp(float n) { return Math.round(n * getResources().getDisplayMetrics().density); }
 }

@@ -207,7 +207,11 @@ public final class LoopFormatCodec {
     }
 
     private static String number(String value) {
-        return new BigDecimal(value.trim()).stripTrailingZeros().toPlainString();
+        BigDecimal decimal = new BigDecimal(value.trim());
+        double converted = decimal.doubleValue();
+        if (!Double.isFinite(converted) || (decimal.signum() != 0 && converted == 0d))
+            throw new NumberFormatException("number is outside finite double range");
+        return decimal.stripTrailingZeros().toPlainString();
     }
     private static IllegalArgumentException itemError(int index,String message) { return new IllegalArgumentException("第 "+(index+1)+" 项："+message); }
     private static IllegalArgumentException lineError(int index,String message) { return new IllegalArgumentException("第 "+(index+1)+" 行："+message); }

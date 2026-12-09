@@ -44,6 +44,7 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
+import android.widget.ScrollView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -74,7 +75,7 @@ public class MainActivity extends Activity {
     private static final int LINE = 0xFFE7E7E7;
     private static final int GREEN = 0xFF4CAF50;
     private static final int HAPTIC_BUTTON = 0, HAPTIC_TOGGLE = 1, HAPTIC_ACTION = 2;
-    private static final int HAPTIC_CONFIRM = 3, HAPTIC_DELETE = 4, HAPTIC_TAP = 5;
+    private static final int HAPTIC_CONFIRM = 3, HAPTIC_DELETE = 4, HAPTIC_TAP = 5, HAPTIC_LONG_PRESS = 6;
     private final ArrayList<CardItem> cards = new ArrayList<>();
     private final String[] samples = {"Kick", "Snare", "Closed hat", "Open hat", "Clap", "Rim", "Tom", "Shaker"};
     private long nextId = 1;
@@ -289,15 +290,16 @@ public class MainActivity extends Activity {
             setTapResult(result.isStable() ? result.bpm : null);
             beatMarks.invalidate();
             scheduleTapIdleReset();
-            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+            performHaptic(v, HAPTIC_TAP);
         });
 
         LinearLayout dock = column(); dock.setPadding(dp(12), dp(8), dp(12), dp(8));
         dock.setBackground(shape(WHITE, 4)); dock.setElevation(dp(4));
         LinearLayout first = row();
         Button mode = button(swing ? "Swing" : "Normal", false); swap(mode);
+        installHaptics(mode, HAPTIC_TOGGLE);
         first.addView(mode, lp(0, 48, 1));
-        Button reset = textButton("Reset"); first.addView(reset, lp(80, 48)); dock.addView(first);
+        Button reset = textButton("Reset"); installHaptics(reset, HAPTIC_ACTION); first.addView(reset, lp(80, 48)); dock.addView(first);
         mode.setOnClickListener(v -> {
             swing = !swing;
             tempoEngine.setMode(swing ? TapTempoEngine.Mode.SWING : TapTempoEngine.Mode.NORMAL);
@@ -312,6 +314,7 @@ public class MainActivity extends Activity {
         });
         LinearLayout scale = row();
         Button half = textButton("× 0.5"), twice = textButton("× 2");
+        installHaptics(half, HAPTIC_ACTION); installHaptics(twice, HAPTIC_ACTION);
         first.removeView(mode);first.removeView(reset);
         first.addView(half,lp(0,48,1));first.addView(twice,lp(0,48,1));first.addView(mode,lp(0,48,1.5f));first.addView(reset,lp(0,48,1));
         half.setOnClickListener(v -> { if (stableBpm != null) setTapResult(tempoEngine.scaleBpm(.5)); });
@@ -372,10 +375,11 @@ public class MainActivity extends Activity {
         for (int i = 0; i < 8; i++) {
             final int sample = i;
             Button b = button(String.valueOf(i + 1), false); sampleButtons[i] = b; b.setTextSize(17); b.setPadding(0, 0, 0, 0);
+            installHaptics(b, HAPTIC_ACTION);
             b.setContentDescription("音色 " + (i + 1) + "，" + samples[i] + "，点击导入，长按恢复内置音色");
             sampleRow.addView(b, lp(0, 48, 1));
             b.setOnClickListener(v -> { if (editable()) chooseSampleFile(sample); });
-            b.setOnLongClickListener(v -> { if (editable()) { v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); resetSample(sample); } return true; });
+            b.setOnLongClickListener(v -> { if (editable()) { performHaptic(v, HAPTIC_LONG_PRESS); resetSample(sample); } return true; });
         }
         bank.addView(sampleRow); strip.addView(bank, compact() ? lp(0, -2, 1) : lp(-1, -2));
         if (!compact()) divider(strip);
@@ -429,7 +433,7 @@ public class MainActivity extends Activity {
         multiSelectMode = true;
         selectedCardIds.clear();
         selectedCardIds.add(id);
-        getWindow().getDecorView().performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+        performHaptic(getWindow().getDecorView(), HAPTIC_LONG_PRESS);
         if (adapter != null) adapter.notifyDataSetChanged();
         updateFab();
     }
@@ -549,7 +553,7 @@ public class MainActivity extends Activity {
                 return true;
             });
             h.card.setOnClickListener(v -> {
-                if (multiSelectMode) { v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); toggleCardSelection(item.id); }
+                if (multiSelectMode) { performHaptic(v, HAPTIC_TOGGLE); toggleCardSelection(item.id); }
             });
             if (multiSelectMode) {
                 boolean selected = selectedCardIds.contains(item.id);
@@ -624,7 +628,7 @@ public class MainActivity extends Activity {
                     dragGrabX=pointerX-screenPosition[0];ghost.setPivotX(dragGrabX);ghost.setPivotY(pointerY-screenPosition[1]);
                     fabGhost=snapshot(addButton,dp(40));
                     addButton.setVisibility(View.INVISIBLE);h.itemView.setAlpha(0);
-                    h.itemView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                    performHaptic(h.itemView, HAPTIC_LONG_PRESS);
                 }
                 super.onSelectedChanged(h,state);
             }
@@ -706,7 +710,7 @@ public class MainActivity extends Activity {
         }
         if(dropPanel!=null)dropPanel.setVisibility(action==0?View.GONE:View.VISIBLE);
         if(action!=hoverAction&&ghost!=null) {
-            if(action!=0)ghost.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            if(action!=0)performHaptic(ghost, HAPTIC_TOGGLE);
             if(dropPanel!=null)for(int i=0;i<2;i++){
                 View icon=((FrameLayout)dropPanel.getChildAt(i)).getChildAt(0);
                 float size=action==i+1?.72f:.6f;
@@ -769,6 +773,7 @@ public class MainActivity extends Activity {
     }
     @Override protected void onResume(){
         super.onResume();
+        requestHighestRefreshRate();
         syncVisualUpdates();
     }
     @Override protected void onPause(){
@@ -784,6 +789,7 @@ public class MainActivity extends Activity {
             LinearLayout line=row();
             for(int x=0;x<4;x++) {
                 final int n=y*4+x; Button b=button(""+(n+1),item.sample==n);b.setTextSize(17);b.setPadding(0,0,0,0);
+                installHaptics(b, HAPTIC_TOGGLE);
                 b.setContentDescription("PLAY 音色 " + (n + 1));
                 choices.add(b); line.addView(b,lp(0,48,1));
                 b.setOnClickListener(v->{
@@ -809,7 +815,7 @@ public class MainActivity extends Activity {
             }
         };
         layout.addView(samplesRow,new FrameLayout.LayoutParams(dp(192),dp(96),Gravity.TOP|Gravity.END));
-        Button mode=textButton(item.block?"BLOCK":"AWAIT");swap(mode);
+        Button mode=textButton(item.block?"BLOCK":"AWAIT");swap(mode);installHaptics(mode,HAPTIC_TOGGLE);
         mode.setOnClickListener(v->{if(!editable())return;item.block=!item.block;mode.setText(item.block?"BLOCK":"AWAIT");swap(mode);rememberCard(item);onProjectEdited();});
         FrameLayout.LayoutParams modePosition=new FrameLayout.LayoutParams(dp(112),dp(48),Gravity.TOP|Gravity.START);
         modePosition.topMargin=dp(48);layout.addView(mode,modePosition);
@@ -829,7 +835,7 @@ public class MainActivity extends Activity {
         LinearLayout line=row();
         EditText value=input(item.value,"速度或毫秒值");value.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
         line.addView(value,lp(0,48,1));
-        Button unit=textButton(item.unit);unit.setPadding(dp(6),0,dp(4),0);swap(unit);line.addView(unit,lp(84,48));
+        Button unit=textButton(item.unit);unit.setPadding(dp(6),0,dp(4),0);swap(unit);installHaptics(unit,HAPTIC_TOGGLE);line.addView(unit,lp(84,48));
         EditText numerator=input(item.numerator,"分子"),denominator=input(item.denominator,"分母");
         line.addView(numerator,lp(54,48));
         TextView slash=label("/",18,MUTED);slash.setGravity(Gravity.CENTER);line.addView(slash,lp(18,48));
@@ -861,6 +867,7 @@ public class MainActivity extends Activity {
         int p = h.getBindingAdapterPosition(); if (p < 0 || !editable()) return;
         new AlertDialog.Builder(this).setTitle(cards.get(p).play ? "PLAY" : "WAIT")
                 .setItems(new String[]{"上移", "下移", "删除"}, (d, action) -> {
+                    performHaptic(getWindow().getDecorView(), action == 2 ? HAPTIC_DELETE : HAPTIC_ACTION);
                     int current = h.getBindingAdapterPosition(); if (current < 0 || !editable()) return;
                     if (action == 2) { cards.remove(current); adapter.notifyItemRemoved(current); }
                     else { int target = current + (action == 0 ? -1 : 1); if (target >= 0 && target < cards.size()) { Collections.swap(cards, current, target); adapter.notifyItemMoved(current, target); } }
@@ -871,6 +878,7 @@ public class MainActivity extends Activity {
         if (!editable()) return;
         new AlertDialog.Builder(this).setTitle("添加")
                 .setItems(new String[]{"PLAY", "WAIT"}, (d, which) -> {
+                    performHaptic(getWindow().getDecorView(), HAPTIC_TOGGLE);
                     if (!editable()) return;
                     cards.add(createCard(which == 0)); adapter.notifyItemInserted(cards.size() - 1);
                     list.smoothScrollToPosition(cards.size() - 1);
@@ -976,7 +984,8 @@ public class MainActivity extends Activity {
         try { startActivityForResult(intent, 100); }
         catch (android.content.ActivityNotFoundException e) {
             importing = -1;
-            new AlertDialog.Builder(this).setMessage("系统没有可用的文件选择器").setPositiveButton("确定", null).show();
+            new AlertDialog.Builder(this).setMessage("系统没有可用的文件选择器")
+                    .setPositiveButton("确定", (dialog, which) -> performHaptic(getWindow().getDecorView(), HAPTIC_CONFIRM)).show();
         }
     }
     @Override protected void onActivityResult(int request, int result, Intent data) {
@@ -1385,7 +1394,7 @@ public class MainActivity extends Activity {
         Button b = new Button(this, null, android.R.attr.borderlessButtonStyle); b.setText(text); b.setAllCaps(false);
         b.setTextSize(14); b.setTextColor(BLUE); b.setMinWidth(0); b.setMinimumWidth(0);
         b.setMinHeight(0); b.setMinimumHeight(0); b.setPadding(dp(8), 0, dp(8), 0);
-        installHaptics(b, HAPTIC_TOGGLE);
+        installHaptics(b, HAPTIC_BUTTON);
         return b;
     }
     private void swap(Button b) {
@@ -1453,11 +1462,19 @@ public class MainActivity extends Activity {
                     && mode.getPhysicalHeight() == current.getPhysicalHeight()
                     && mode.getRefreshRate() > best.getRefreshRate()) best = mode;
         }
-        if (best.getModeId() != current.getModeId()) {
-            WindowManager.LayoutParams attributes = getWindow().getAttributes();
+
+        float refreshRate = best.getRefreshRate();
+        WindowManager.LayoutParams attributes = getWindow().getAttributes();
+        boolean changed = false;
+        if (attributes.preferredDisplayModeId != best.getModeId()) {
             attributes.preferredDisplayModeId = best.getModeId();
-            getWindow().setAttributes(attributes);
+            changed = true;
         }
+        if (Math.abs(attributes.preferredRefreshRate - refreshRate) > 0.1f) {
+            attributes.preferredRefreshRate = refreshRate;
+            changed = true;
+        }
+        if (changed) getWindow().setAttributes(attributes);
     }
 
     private void installHaptics(View view, int kind) { installHaptics(view, () -> kind); }
@@ -1477,7 +1494,8 @@ public class MainActivity extends Activity {
                             > android.view.ViewConfiguration.get(this).getScaledTouchSlop()) moved[0] = true;
                     break;
                 case MotionEvent.ACTION_UP:
-                    if (!moved[0] && v.isEnabled()
+                    if (!moved[0] && v.isEnabled() && event.getX() >= 0 && event.getX() < v.getWidth()
+                            && event.getY() >= 0 && event.getY() < v.getHeight()
                             && event.getEventTime() - downTime[0] < android.view.ViewConfiguration.getLongPressTimeout())
                         performHaptic(v, kind.getAsInt());
                     break;
@@ -1497,6 +1515,7 @@ public class MainActivity extends Activity {
                 feedback = Build.VERSION.SDK_INT >= 30 ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.VIRTUAL_KEY; break;
             case HAPTIC_DELETE:
                 feedback = Build.VERSION.SDK_INT >= 30 ? HapticFeedbackConstants.REJECT : HapticFeedbackConstants.CONTEXT_CLICK; break;
+            case HAPTIC_LONG_PRESS: feedback = HapticFeedbackConstants.LONG_PRESS; break;
             default: feedback = HapticFeedbackConstants.VIRTUAL_KEY; break;
         }
         view.performHapticFeedback(feedback);
@@ -1567,6 +1586,8 @@ public class MainActivity extends Activity {
                 onProjectEdited(); saveProjectNow(); dialog.dismiss();
             } catch (IllegalArgumentException error) { input.setError(error.getMessage()); }
         });
+        installHaptics(convert, HAPTIC_ACTION); installHaptics(copy, HAPTIC_ACTION);
+        installHaptics(paste, HAPTIC_ACTION); installHaptics(confirm, HAPTIC_CONFIRM);
         dialog.show(); input.clearFocus(); content.requestFocus();
         if (dialog.getWindow() != null) dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
     }

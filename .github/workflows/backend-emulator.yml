@@ -57,7 +57,7 @@ jobs:
           arch: x86_64
           profile: pixel_2
           disable-animations: true
-          emulator-boot-timeout: 300
+          emulator-boot-timeout: 300000
           script: |
             gradle --no-daemon assembleDebug assembleDebugAndroidTest
             timeout 60s adb wait-for-device

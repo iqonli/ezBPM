@@ -35,7 +35,7 @@ Android 节拍测速与循环鼓机，包名 `com.iqonli.ezbpm`。现有 UI 已�
 - compile SDK 36、target SDK 34、最低 API 27
 - UI 使用 Android framework Views；列表使用 AndroidX RecyclerView 1.4.0。
 - `gradle testDebugUnitTest` 运行 TAP、循环调度、PCM 缓存单元测试。
-- 每次 main 推送由 GitHub Actions 先运行单元测试，再构建签名 Release APK。
+- 每次 main 推送由 GitHub Actions 先运行单元测试，再构建签名 Release APK。后端代码变化还会触发 Android 模拟器 UI/AudioTrack 冒烟验收，并上传截图与结果记录。
 - 临时构建每次使用随机签名；不同构建之间安装时可能需要卸载旧版。
 
 手动验收项目见 [BACKEND_ACCEPTANCE.md](BACKEND_ACCEPTANCE.md)。连接 Android 设备或模拟器后，可运行 `python3 tools/ui-smoke.py` 做 UI 与播放状态冒烟检查。该脚本不能代替耳机/扬声器的实际听音验收。

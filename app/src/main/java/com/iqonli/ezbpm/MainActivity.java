@@ -794,7 +794,7 @@ public class MainActivity extends Activity {
         catch(SecurityException|IllegalArgumentException ignored){}
         sampleUris[slot]=null;samples[slot]=BuiltInSamples.NAMES[slot];pcmSamples[slot]=BuiltInSamples.create(slot);
         if(previewPlayer!=null)previewPlayer.stop();
-        updateSampleDescriptions();onProjectEdited();
+        updateSampleDescriptions();onProjectEdited();saveProjectNow();
         Toast.makeText(this,"音色 "+(slot+1)+" 已恢复内置音色",Toast.LENGTH_SHORT).show();
     }
     private void syncVisualUpdates(){
@@ -1056,6 +1056,10 @@ public class MainActivity extends Activity {
     }
 
     private void saveProjectNow() {
+        if (mainHandler != null && saveTask != null) {
+            mainHandler.removeCallbacks(saveTask);
+            saveTask = null;
+        }
         if (isDestroyed()) return;
         try {
             JSONObject project = new JSONObject();

@@ -6,6 +6,7 @@ import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.RippleDrawable;
 import android.os.Bundle;
 import android.text.Editable;
@@ -670,7 +671,7 @@ public class MainActivity extends Activity {
         );
     }
 
-    private View selectableBackground() {
+    private Drawable selectableBackground() {
         TypedValue value = new TypedValue();
         if (getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, value, true)) {
             return getDrawable(value.resourceId);

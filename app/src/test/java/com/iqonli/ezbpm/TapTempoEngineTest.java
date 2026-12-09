@@ -29,9 +29,9 @@ public class TapTempoEngineTest {
         TapTempoEngine engine = new TapTempoEngine();
         long time = 0;
         engine.tap(time);
-        for (int i = 0; i < 9; i++) { time += 500; engine.tap(time); }
+        for (int i = 0; i < 8; i++) { time += 500; engine.tap(time); }
         TapTempoEngine.Result result = null;
-        for (int i = 0; i < 7; i++) { time += 600; result = engine.tap(time); }
+        for (int i = 0; i < 8; i++) { time += 600; result = engine.tap(time); }
         assertNotNull(result);
         assertEquals(16, result.intervalCount);
         assertEquals(60000.0 / 550.0, result.bpm, 0.001);
@@ -43,7 +43,7 @@ public class TapTempoEngineTest {
         long time = 0;
         engine.tap(time);
         for (int beat = 0; beat < 16; beat++) {
-            long subdivision = beat < 9 ? 250 : 300;
+            long subdivision = beat < 8 ? 250 : 300;
             time += subdivision; engine.tap(time);
             time += subdivision; engine.tap(time);
         }

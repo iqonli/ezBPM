@@ -109,9 +109,12 @@ for sample in "12345678":
         raise AssertionError(f"Missing sample slot {sample}")
 screenshot("03-drum")
 
-# Selecting a PLAY sample is a one-shot AWAIT audition; transport stops it before loop playback.
-tap_desc("PLAY 音色 2")
-tap_text("Play loop")  # stops the audition without starting a loop
+# Select a long one-shot sample and tap the already-located transport immediately.
+transport = find_text("Play loop")
+tx, ty = bounds(transport)
+tap_desc("PLAY 音色 4")  # Open hat is long enough for the UI automation round trip.
+adb("shell", "input", "tap", str(tx), str(ty))  # stops the audition without starting a loop
+time.sleep(.25)
 wait_text("Play loop")
 tap_text("Play loop")
 wait_text("暂停")

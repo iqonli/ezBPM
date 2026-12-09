@@ -441,7 +441,7 @@ public class MainActivity extends Activity {
         });
         addTextWatcher(denominator, value -> {
             item.denominator = value;
-            updateWaitResult(item, resultView(card));
+            updateWaitResult(item, item.waitResult);
         });
 
         card.addView(space(8));
@@ -468,11 +468,11 @@ public class MainActivity extends Activity {
             item.waitUnit = item.waitUnit.equals("BPM") ? "ms" : "BPM";
             unitButton.setText(item.waitUnit);
             addSwapIcon(unitButton);
-            updateWaitResult(item, resultView(card));
+            updateWaitResult(item, item.waitResult);
         });
         addTextWatcher(baseValue, value -> {
             item.waitValue = value;
-            updateWaitResult(item, resultView(card));
+            updateWaitResult(item, item.waitResult);
         });
 
         card.addView(inputRow);

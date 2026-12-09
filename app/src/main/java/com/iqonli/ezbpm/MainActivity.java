@@ -59,7 +59,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicIntegerArray;
+import java.util.concurrent.ConcurrentHashMap;
 
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -109,7 +109,7 @@ public class MainActivity extends Activity {
 
     // Backend state. These fields do not create or restyle any views.
     private String[] sampleUris = new String[8];
-    private AtomicIntegerArray sampleLoadGeneration = new AtomicIntegerArray(8);
+    private final ConcurrentHashMap<Integer, AtomicInteger> sampleLoadGeneration = new ConcurrentHashMap<>();
     private CardItem playMemory, waitMemory;
     private SamplePreviewPlayer previewPlayer;
     private float[] sampleLevels = new float[8];
@@ -259,6 +259,15 @@ public class MainActivity extends Activity {
         if (waitMemory != null) out.putBundle("waitMemory", waitMemory.save());
     }
 
+    private int nextSampleGeneration(int slot) {
+        return sampleLoadGeneration.computeIfAbsent(slot, key -> new AtomicInteger()).incrementAndGet();
+    }
+
+    private int currentSampleGeneration(int slot) {
+        AtomicInteger generation = sampleLoadGeneration.get(slot);
+        return generation == null ? 0 : generation.get();
+    }
+
     private void resizeSampleBank(int size) {
         if (size <= samples.length) return;
         int old = samples.length;
@@ -271,9 +280,6 @@ public class MainActivity extends Activity {
         sampleLevels = Arrays.copyOf(sampleLevels, size);
         sampleShades = Arrays.copyOf(sampleShades, size);
         Arrays.fill(sampleShades, old, size, -1);
-        AtomicIntegerArray generations = new AtomicIntegerArray(size);
-        for (int i = 0; i < old; i++) generations.set(i, sampleLoadGeneration.get(i));
-        sampleLoadGeneration = generations;
         for (int i = old; i < size; i++) samples[i] = "Sample " + (i + 1);
     }
 
@@ -1355,7 +1361,7 @@ public class MainActivity extends Activity {
         String oldUri = sampleUris[slot];
         final int token;
         synchronized (PcmSampleStore.class) {
-            token = sampleLoadGeneration.incrementAndGet(slot);
+            token = nextSampleGeneration(slot);
             PcmSampleStore.delete(getFilesDir(), slot);
         }
         if (oldUri != null) {
@@ -1390,7 +1396,7 @@ public class MainActivity extends Activity {
             final String errorMessage = failure;
             mainHandler.post(() -> {
                 sampleJobs--;
-                if (token != sampleLoadGeneration.get(index) || isFinishing() || isDestroyed()) {
+                if (token != currentSampleGeneration(index) || isFinishing() || isDestroyed()) {
                     samplesSettled();
                     return;
                 }
@@ -1547,7 +1553,7 @@ public class MainActivity extends Activity {
             try {
                 decoded = AudioSampleDecoder.decode(this, uri, name);
                 synchronized(PcmSampleStore.class) {
-                    if (token == sampleLoadGeneration.get(slot)) PcmSampleStore.save(getFilesDir(), slot, decoded);
+                    if (token == currentSampleGeneration(slot)) PcmSampleStore.save(getFilesDir(), slot, decoded);
                 }
             } catch (Exception error) {
                 failure = error.getMessage() == null ? "Unknown decode or cache error" : error.getMessage();
@@ -1599,7 +1605,7 @@ public class MainActivity extends Activity {
             final String savedUri = sampleUris[index];
             final String savedName = samples[index];
             final boolean requestedBuiltIn = sampleBuiltIn[index];
-            final int token = sampleLoadGeneration.incrementAndGet(index);
+            final int token = nextSampleGeneration(index);
             sampleJobs++;
             sampleExecutor.execute(() -> {
                 PcmSample decoded = null;
@@ -1967,7 +1973,7 @@ public class MainActivity extends Activity {
             if (saveTask != null) mainHandler.removeCallbacks(saveTask);
         }
         if (previewPlayer != null) previewPlayer.release();
-        for (int i = 0; i < sampleLoadGeneration.length(); i++) sampleLoadGeneration.incrementAndGet(i);
+        for (int i = 0; i < samples.length; i++) nextSampleGeneration(i);
         if (backendExecutor != null) backendExecutor.shutdownNow();
         if (sampleExecutor != null) sampleExecutor.shutdownNow();
         meterGeneration.incrementAndGet();

@@ -179,10 +179,10 @@ public class MainActivity extends Activity {
         LinearLayout dock = column(); dock.setPadding(dp(12), dp(8), dp(12), dp(8));
         dock.setBackground(shape(WHITE, 4)); dock.setElevation(dp(4));
         LinearLayout first = row();
-        Button mode = button(swing ? "Swing" : "Normal", false); swap(mode);
+        Switch mode = new Switch(this); mode.setText(swing ? "Swing" : "Normal"); mode.setChecked(swing);
         first.addView(mode, lp(0, 48, 1));
         Button reset = textButton("Reset"); first.addView(reset, lp(80, 48)); dock.addView(first);
-        mode.setOnClickListener(v -> { swing = !swing; mode.setText(swing ? "Swing" : "Normal"); swap(mode); });
+        mode.setOnCheckedChangeListener((v,on) -> { swing = on; mode.setText(swing ? "Swing" : "Normal"); });
         reset.setOnClickListener(v -> { taps = 0; setTapResult(null); beatMarks.invalidate(); });
         LinearLayout scale = row();
         Button half = textButton("× 0.5"), twice = textButton("× 2");

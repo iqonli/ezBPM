@@ -508,6 +508,7 @@ public class MainActivity extends Activity {
 
     private void installCardGesture(View dragZone, View card, CardItem item) {
         final float[] down = new float[2];
+        final float[] grabOffsetY = new float[1];
         final int[] gesture = new int[]{0}; // 0 pending, 1 vertical drag, 2 horizontal swipe
 
         dragZone.setOnTouchListener((view, event) -> {
@@ -515,6 +516,9 @@ public class MainActivity extends Activity {
                 case MotionEvent.ACTION_DOWN:
                     down[0] = event.getRawX();
                     down[1] = event.getRawY();
+                    int[] cardLocation = new int[2];
+                    card.getLocationOnScreen(cardLocation);
+                    grabOffsetY[0] = event.getRawY() - cardLocation[1];
                     gesture[0] = 0;
                     return true;
 
@@ -533,7 +537,11 @@ public class MainActivity extends Activity {
                     }
 
                     if (gesture[0] == 1) {
-                        card.setTranslationY(dy);
+                        int[] currentLocation = new int[2];
+                        card.getLocationOnScreen(currentLocation);
+                        float layoutTop = currentLocation[1] - card.getTranslationY();
+                        card.setTranslationY(event.getRawY() - grabOffsetY[0] - layoutTop);
+                        reorderCardDuringDrag(card, event.getRawY());
                     } else if (gesture[0] == 2) {
                         card.setTranslationX(dx);
                         float fade = Math.min(0.45f, Math.abs(dx) / Math.max(1f, card.getWidth()) * 0.45f);
@@ -576,6 +584,43 @@ public class MainActivity extends Activity {
                 default:
                     return true;
             }
+        });
+    }
+
+    private void reorderCardDuringDrag(View card, float rawY) {
+        if (cardList == null) return;
+        int from = cardList.indexOfChild(card);
+        if (from < 0) return;
+
+        int target = 0;
+        for (int i = 0; i < cardList.getChildCount(); i++) {
+            View other = cardList.getChildAt(i);
+            if (other == card) continue;
+            int[] location = new int[2];
+            other.getLocationOnScreen(location);
+            if (rawY > location[1] + other.getHeight() / 2f) target++;
+        }
+        target = Math.max(0, Math.min(cards.size() - 1, target));
+        if (target == from) return;
+
+        // Keep the dragged card visually attached to the finger while siblings
+        // animate into their new positions through LayoutTransition.
+        int[] before = new int[2];
+        card.getLocationOnScreen(before);
+        float visualTop = before[1];
+        ViewGroup.LayoutParams params = card.getLayoutParams();
+
+        CardItem moved = cards.remove(from);
+        cards.add(target, moved);
+        card.setTranslationY(0);
+        cardList.removeView(card);
+        cardList.addView(card, target, params);
+
+        cardList.post(() -> {
+            if (card.getParent() != cardList) return;
+            int[] after = new int[2];
+            card.getLocationOnScreen(after);
+            card.setTranslationY(visualTop - after[1]);
         });
     }
 

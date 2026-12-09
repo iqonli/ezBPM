@@ -16,6 +16,7 @@ public class SamplePreviewPlayerTest {
         volatile boolean released;
         final int maxWrite;
         final int forcedError;
+        volatile short[] firstBlock;
         FakeTrack(int maxWrite) { this(maxWrite, 0); }
         FakeTrack(int maxWrite, int forcedError) { this.maxWrite = maxWrite; this.forcedError = forcedError; }
         @Override public boolean isInitialized() { return true; }

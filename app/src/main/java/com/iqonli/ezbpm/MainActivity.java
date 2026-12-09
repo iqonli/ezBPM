@@ -99,6 +99,8 @@ public class MainActivity extends Activity {
     private Button renderButton, playButton;
     private Button[] sampleButtons = new Button[8];
     private ImageButton addButton, loopEditorButton;
+    private LinearLayout multiActionStack;
+    private ImageButton[] multiActionButtons;
     private boolean multiSelectMode;
     private final Set<Long> selectedCardIds = new HashSet<>();
 
@@ -478,12 +480,39 @@ public class MainActivity extends Activity {
         addButton = new ImageButton(this);
         addButton.setImageTintList(ColorStateList.valueOf(WHITE));
         addButton.setElevation(dp(6));
-        addButton.setOnClickListener(v -> {
-            if (multiSelectMode) deleteSelectedCards();
-            else { performHaptic(v, HAPTIC_ACTION); showAdd(); }
-        });
+        addButton.setOnClickListener(v -> { performHaptic(v, HAPTIC_ACTION); showAdd(); });
         FrameLayout.LayoutParams fab = new FrameLayout.LayoutParams(dp(56), dp(56), Gravity.BOTTOM | Gravity.END);
         fab.setMargins(0, 0, dp(20), dp(20)); editor.addView(addButton, fab);
+
+        multiActionStack = column();
+        multiActionStack.setGravity(Gravity.CENTER);
+        multiActionButtons = new ImageButton[4];
+        int[] icons = {R.drawable.ic_delete_fab, R.drawable.ic_copy, R.drawable.ic_edit, R.drawable.ic_check_box};
+        int[] colors = {0xFFD32F2F, 0xFF4CAF50, BLUE, BLUE};
+        String[] descriptions = {"Delete selected cards", "Copy selected cards", "Batch replace", "Select all cards"};
+        for (int i = 0; i < multiActionButtons.length; i++) {
+            final int action = i;
+            ImageButton button = new ImageButton(this);
+            button.setImageResource(icons[i]);
+            button.setImageTintList(ColorStateList.valueOf(WHITE));
+            button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x55FFFFFF), shape(colors[i], 28), null));
+            button.setElevation(dp(6));
+            button.setContentDescription(descriptions[i]);
+            button.setOnClickListener(v -> {
+                performHaptic(v, action == 0 ? HAPTIC_DELETE : HAPTIC_ACTION);
+                if (action == 0) deleteSelectedCards();
+                else if (action == 1) copySelectedCards();
+                else if (action == 2) showBatchReplace();
+                else selectAllCards();
+            });
+            multiActionButtons[i] = button;
+            LinearLayout.LayoutParams buttonParams = lp(56, 56);
+            if (i > 0) buttonParams.topMargin = dp(8);
+            multiActionStack.addView(button, buttonParams);
+        }
+        FrameLayout.LayoutParams stackParams = new FrameLayout.LayoutParams(dp(56), -2, Gravity.BOTTOM | Gravity.END);
+        stackParams.setMargins(0, 0, dp(20), dp(20));
+        editor.addView(multiActionStack, stackParams);
         updateFab();
         updatePlayback();
     }
@@ -534,12 +563,45 @@ public class MainActivity extends Activity {
 
     private void updateFab() {
         if (addButton == null) return;
-        int color = multiSelectMode ? 0xFFD32F2F : ACCENT;
-        addButton.setImageResource(multiSelectMode ? R.drawable.ic_delete_fab : R.drawable.ic_add);
-        addButton.setBackground(new RippleDrawable(ColorStateList.valueOf(0x55FFFFFF), shape(color, 28), null));
-        addButton.setContentDescription(multiSelectMode ? "删除已选卡片" : "在底部添加卡片");
-        addButton.setEnabled(editable() && (!multiSelectMode || !selectedCardIds.isEmpty()));
-        addButton.setAlpha(addButton.isEnabled() ? 1f : .4f);
+        addButton.setImageResource(R.drawable.ic_add);
+        addButton.setBackground(new RippleDrawable(ColorStateList.valueOf(0x55FFFFFF), shape(ACCENT, 28), null));
+        addButton.setContentDescription("Add card");
+        addButton.setEnabled(editable());
+        addButton.setVisibility(multiSelectMode ? View.GONE : View.VISIBLE);
+        if (multiActionStack != null) {
+            multiActionStack.setVisibility(multiSelectMode ? View.VISIBLE : View.GONE);
+            for (ImageButton button : multiActionButtons) {
+                button.setEnabled(editable() && !selectedCardIds.isEmpty());
+                button.setAlpha(button.isEnabled() || button == multiActionButtons[3] ? 1f : .4f);
+            }
+        }
+    }
+
+    private void selectAllCards() {
+        if (!editable() || !multiSelectMode) return;
+        selectedCardIds.clear();
+        for (CardItem card : cards) selectedCardIds.add(card.id);
+        if (adapter != null) adapter.notifyDataSetChanged();
+        updateFab();
+    }
+
+    private void copySelectedCards() {
+        if (!editable() || selectedCardIds.isEmpty()) return;
+        ArrayList<CardItem> copies = new ArrayList<>();
+        for (CardItem card : cards) {
+            if (!selectedCardIds.contains(card.id)) continue;
+            CardItem copy = CardItem.restore(card.save());
+            copy.id = nextId++;
+            copies.add(copy);
+            rememberCard(copy);
+        }
+        if (copies.isEmpty()) return;
+        int start = cards.size();
+        cards.addAll(copies);
+        adapter.notifyItemRangeInserted(start, copies.size());
+        exitMultiSelect();
+        list.smoothScrollToPosition(cards.size() - 1);
+        onProjectEdited();
     }
 
     private void updateSampleButtonInteraction() {
@@ -725,23 +787,45 @@ public class MainActivity extends Activity {
         touchHelper.attachToRecyclerView(list);
     }
     private void installDrag(CardHolder holder) {
-        final float[] down=new float[2];final boolean[] armed={false};
-        holder.drag.setOnTouchListener((v,e)->{
-            switch(e.getActionMasked()) {
+        final float[] down = new float[2];
+        final boolean[] armed = {false}, longPressed = {false};
+        final Runnable[] longPress = {null};
+        holder.drag.setOnTouchListener((v, e) -> {
+            switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
-                    if(!editable()||multiSelectMode||draggedId!=NO_CARD)return false;
-                    down[0]=e.getRawX();down[1]=e.getRawY();armed[0]=true;
-                    v.getParent().requestDisallowInterceptTouchEvent(true);return true;
+                    if (!editable() || multiSelectMode || draggedId != NO_CARD) return false;
+                    down[0] = e.getRawX(); down[1] = e.getRawY();
+                    armed[0] = true; longPressed[0] = false;
+                    v.setPressed(true);
+                    v.getParent().requestDisallowInterceptTouchEvent(true);
+                    long cardId = holder.getItemId();
+                    longPress[0] = () -> {
+                        if (!armed[0] || !editable() || multiSelectMode || draggedId != NO_CARD) return;
+                        armed[0] = false; longPressed[0] = true;
+                        v.setPressed(false);
+                        v.getParent().requestDisallowInterceptTouchEvent(false);
+                        enterMultiSelect(cardId);
+                    };
+                    mainHandler.postDelayed(longPress[0], android.view.ViewConfiguration.getLongPressTimeout());
+                    return true;
                 case MotionEvent.ACTION_MOVE:
-                    if(armed[0]&&Math.hypot(e.getRawX()-down[0],e.getRawY()-down[1])>android.view.ViewConfiguration.get(this).getScaledTouchSlop()){
-                        armed[0]=false;v.getParent().requestDisallowInterceptTouchEvent(false);
-                        pointerX=e.getRawX();pointerY=e.getRawY();touchHelper.startDrag(holder);
+                    if (armed[0] && Math.hypot(e.getRawX() - down[0], e.getRawY() - down[1])
+                            > android.view.ViewConfiguration.get(this).getScaledTouchSlop()) {
+                        if (longPress[0] != null) mainHandler.removeCallbacks(longPress[0]);
+                        armed[0] = false;
+                        v.setPressed(false);
+                        v.getParent().requestDisallowInterceptTouchEvent(false);
+                        pointerX = e.getRawX(); pointerY = e.getRawY();
+                        touchHelper.startDrag(holder);
                     }
                     return true;
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
-                    armed[0]=false;v.setPressed(false);v.getParent().requestDisallowInterceptTouchEvent(false);return true;
-                default:return false;
+                    if (longPress[0] != null) mainHandler.removeCallbacks(longPress[0]);
+                    armed[0] = false; v.setPressed(false);
+                    v.getParent().requestDisallowInterceptTouchEvent(false);
+                    return true;
+                default: return false;
             }
         });
     }

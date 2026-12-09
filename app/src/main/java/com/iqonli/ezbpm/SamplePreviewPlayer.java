@@ -47,6 +47,7 @@ public final class SamplePreviewPlayer {
     private final Set<Session> sessions = ConcurrentHashMap.newKeySet();
     private final ArrayDeque<Track> idleTracks = new ArrayDeque<>();
     private boolean released, warming;
+    private final boolean prewarmingEnabled;
 
     public SamplePreviewPlayer() { this(new AndroidTrackFactory(), new AndroidPlaybackRuntime(), null, true); }
     public SamplePreviewPlayer(ErrorListener errorListener) {
@@ -64,6 +65,7 @@ public final class SamplePreviewPlayer {
         this.trackFactory = trackFactory;
         this.runtime = runtime;
         this.errorListener = errorListener;
+        this.prewarmingEnabled = prewarm;
         if (prewarm) prewarmTracks();
     }
 
@@ -86,7 +88,7 @@ public final class SamplePreviewPlayer {
             session.worker = worker;
             worker.start();
         }
-        prewarmTracks();
+        if (prewarmingEnabled) prewarmTracks();
     }
 
     public void stop() {
@@ -177,7 +179,7 @@ public final class SamplePreviewPlayer {
             }
             session.track = null;
             sessions.remove(session);
-            prewarmTracks();
+            if (prewarmingEnabled) prewarmTracks();
         }
     }
 

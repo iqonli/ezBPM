@@ -104,7 +104,7 @@ public final class TapTempoEngine {
         while (normalIntervals.size() > MAX_TEMPO_POINTS) normalIntervals.removeFirst();
 
         bpm = normalIntervals.size() >= 2
-                ? 60000.0 / median(normalIntervals)
+                ? 60000.0 / average(normalIntervals)
                 : Double.NaN;
         return changed;
     }
@@ -124,7 +124,7 @@ public final class TapTempoEngine {
         while (swingBeatLengths.size() > MAX_TEMPO_POINTS) swingBeatLengths.removeFirst();
 
         bpm = swingBeatLengths.size() >= 2
-                ? 60000.0 / median(swingBeatLengths)
+                ? 60000.0 / average(swingBeatLengths)
                 : Double.NaN;
         return changed;
     }
@@ -145,6 +145,13 @@ public final class TapTempoEngine {
 
     private static boolean deviates(double value, double baseline, double threshold) {
         return baseline > 0 && Math.abs(value - baseline) / baseline > threshold;
+    }
+
+    private static double average(Iterable<Double> values) {
+        double total = 0;
+        int count = 0;
+        for (Double value : values) { total += value; count++; }
+        return count == 0 ? Double.NaN : total / count;
     }
 
     private static double median(Iterable<Double> values) {

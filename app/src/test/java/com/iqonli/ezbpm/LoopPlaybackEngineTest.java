@@ -112,6 +112,27 @@ public class LoopPlaybackEngineTest {
         assertEquals(0,sink.plays);assertFalse(engine.isRunning());
         try{engine.start(loop(.1f));fail();}catch(IllegalStateException expected){}
     }
+    @Test public void stopClosesCurrentTrackAndAllowsAFullRestart() throws Exception {
+        Fake first = new Fake(), second = new Fake();
+        java.util.concurrent.atomic.AtomicInteger opens = new java.util.concurrent.atomic.AtomicInteger();
+        LoopPlaybackEngine engine = new LoopPlaybackEngine(() -> opens.getAndIncrement() == 0 ? first : second, null);
+        try {
+            engine.start(loop(.1f));
+            first.grant(100);
+            until(() -> first.count() == 100);
+            engine.stop();
+            until(() -> first.closed() == 1);
+            assertFalse(engine.isRunning());
+            engine.start(loop(.4f));
+            second.grant(20);
+            until(() -> second.count() == 20);
+            for (int i = 0; i < 20; i++) assertEquals(at(loop(.4f), i), second.get(i));
+        } finally {
+            engine.release();
+            until(() -> second.closed() == 1);
+        }
+    }
+
     @Test public void deviceFailureStopsWorkerClosesSinkAndReportsError() throws Exception {
         Fake sink=new Fake();sink.fail=true;AtomicReference<String> error=new AtomicReference<>();
         LoopPlaybackEngine engine=new LoopPlaybackEngine(()->sink,error::set);

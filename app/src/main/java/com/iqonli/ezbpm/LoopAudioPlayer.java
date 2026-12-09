@@ -13,6 +13,7 @@ public final class LoopAudioPlayer {
     }
     public void start(DrumLoopRenderer.RenderedLoop loop) { engine.start(loop); }
     public void pause() { engine.pause(); }
+    public void stop() { engine.stop(); }
     public void resume() { engine.resume(); }
     public void updateLoop(DrumLoopRenderer.RenderedLoop loop) { engine.updateLoop(loop); }
     public boolean isRunning() { return engine.isRunning(); }

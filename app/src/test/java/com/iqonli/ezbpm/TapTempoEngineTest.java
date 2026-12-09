@@ -14,7 +14,7 @@ public class TapTempoEngineTest {
         assertEquals(120.0, engine.tap(1500).bpm, 0.001);
     }
 
-    @Test public void normalUsesMedianAndToleratesSmallJitter() {
+    @Test public void normalUsesArithmeticMeanAndToleratesSmallJitter() {
         TapTempoEngine engine = new TapTempoEngine();
         engine.tap(0);
         engine.tap(480);
@@ -23,6 +23,13 @@ public class TapTempoEngineTest {
         TapTempoEngine.Result result = engine.tap(1990);
         assertTrue(result.isStable());
         assertEquals(120.0, result.bpm, 2.0);
+    }
+
+    @Test public void normalUsesArithmeticMeanRatherThanMedian() {
+        TapTempoEngine engine = new TapTempoEngine();
+        engine.tap(0); engine.tap(500); engine.tap(1000); engine.tap(1500);
+        TapTempoEngine.Result result = engine.tap(2100);
+        assertEquals(60000.0 / 525.0, result.bpm, 0.001);
     }
 
     @Test public void normalRetainsSixteenValidIntervals() {
@@ -35,6 +42,15 @@ public class TapTempoEngineTest {
         assertNotNull(result);
         assertEquals(16, result.intervalCount);
         assertEquals(60000.0 / 550.0, result.bpm, 0.001);
+    }
+
+    @Test public void swingUsesArithmeticMeanOfCompleteBeatLengths() {
+        TapTempoEngine engine = new TapTempoEngine();
+        engine.setMode(TapTempoEngine.Mode.SWING);
+        long[] intervals = {375,125,375,125,375,125,450,150};
+        long time = 0; engine.tap(time);
+        for (long interval : intervals) { time += interval; engine.tap(time); }
+        assertEquals(60000.0 / 525.0, engine.getBpm(), 0.001);
     }
 
     @Test public void swingRetainsSixteenCompleteBeatPoints() {

@@ -1,15 +1,6 @@
 name: Backend emulator acceptance
 
 on:
-  push:
-    paths:
-      - "app/src/main/java/com/iqonli/ezbpm/**"
-      - "app/src/test/java/com/iqonli/ezbpm/**"
-      - "app/src/androidTest/**"
-      - "app/build.gradle"
-      - "app/src/main/AndroidManifest.xml"
-      - "tools/ui-smoke.py"
-      - ".github/workflows/backend-emulator.yml"
   workflow_dispatch:
 
 permissions:

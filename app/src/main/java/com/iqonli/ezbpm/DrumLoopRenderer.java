@@ -34,16 +34,35 @@ public final class DrumLoopRenderer {
  public static RenderedLoop render(List<Card> cards,PcmSample[] bank,BooleanSupplier cancelled){
   check(cancelled);if(bank==null||bank.length!=8)throw new IllegalArgumentException("音色库必须包含 8 个槽位");if(cards==null)throw new IllegalArgumentException("卡片序列无效");
   if(cards.isEmpty())return new RenderedLoop(new float[MIN_LOOP_FRAMES],Collections.emptyList(),Collections.emptyList(),1f);
-  ArrayList<Event> events=new ArrayList<>();ArrayList<Timing> timings=new ArrayList<>();double timeline=0;long cursor=0;
-  for(int i=0;i<cards.size();i++){check(cancelled);Card card=cards.get(i);if(card==null)throw new IllegalArgumentException("第 "+(i+1)+" 张卡片无效");long start=cursor,duration;
-   if(card.play){if(card.sampleIndex<0||card.sampleIndex>=bank.length)throw new IllegalArgumentException("第 "+(i+1)+" 张 PLAY 音色编号无效");
-    PcmSample sample=bank[card.sampleIndex];if(sample==null||sample.frameCount()==0)throw new IllegalArgumentException("音色 "+(card.sampleIndex+1)+" 尚未准备好");
-    events.add(new Event(cursor,card.sampleIndex,sample));duration=sample.frameCount();if(card.block)timeline+=sample.frameCount();
-   }else{timeline+=waitDurationMs(card)*SAMPLE_RATE/1000.0;duration=Math.max(0,Math.round(timeline)-start);}
-   if(!Double.isFinite(timeline)||timeline>MAX_LOOP_FRAMES+.000001)throw new IllegalArgumentException("循环超过 120 秒");cursor=Math.round(timeline);
-   if(cursor>MAX_LOOP_FRAMES)throw new IllegalArgumentException("循环超过 120 秒，请缩短 WAIT 或 BLOCK 音频");timings.add(new Timing(card.id,start,duration));
+  ArrayList<Event> events=new ArrayList<>();ArrayList<Timing> timings=new ArrayList<>();
+  ArrayList<Long> pendingAwaits=new ArrayList<>();double timeline=0;long cursor=0,firstGroupStart=-1,firstGroupDuration=0;
+  for(int i=0;i<cards.size();i++){
+   check(cancelled);Card card=cards.get(i);
+   if(card==null)throw new IllegalArgumentException("第 "+(i+1)+" 张卡片无效");
+   long start=cursor;
+   if(card.play){
+    if(card.sampleIndex<0||card.sampleIndex>=bank.length)throw new IllegalArgumentException("第 "+(i+1)+" 张 PLAY 音色编号无效");
+    PcmSample sample=bank[card.sampleIndex];
+    if(sample==null||sample.frameCount()==0)throw new IllegalArgumentException("音色 "+(card.sampleIndex+1)+" 尚未准备好");
+    events.add(new Event(cursor,card.sampleIndex,sample));
+    if(!card.block){pendingAwaits.add(card.id);continue;}
+    timeline+=sample.frameCount();
+   }else{
+    timeline+=waitDurationMs(card)*SAMPLE_RATE/1000.0;
+   }
+   if(!Double.isFinite(timeline)||timeline>MAX_LOOP_FRAMES+.000001)throw new IllegalArgumentException("循环超过 120 秒");
+   cursor=Math.round(timeline);
+   if(cursor>MAX_LOOP_FRAMES)throw new IllegalArgumentException("循环超过 120 秒，请缩短 WAIT 或 BLOCK 音频");
+   long duration=Math.max(0,cursor-start);
+   for(Long id:pendingAwaits)timings.add(new Timing(id,start,duration));
+   pendingAwaits.clear();
+   timings.add(new Timing(card.id,start,duration));
+   if(firstGroupStart<0){firstGroupStart=start;firstGroupDuration=duration;}
   }
-  if(cursor<=0)throw new IllegalArgumentException("循环时长为 0，至少需要一个有效 WAIT 或 BLOCK");if(cursor<MIN_LOOP_FRAMES)throw new IllegalArgumentException("循环时长不能短于 20 ms");
+  if(cursor<=0)throw new IllegalArgumentException("循环时长为 0，至少需要一个有效 WAIT 或 BLOCK");
+  if(cursor<MIN_LOOP_FRAMES)throw new IllegalArgumentException("循环时长不能短于 20 ms");
+  // Trailing AWAIT events wrap to frame zero and join the first blocking group.
+  for(Long id:pendingAwaits)timings.add(new Timing(id,firstGroupStart,firstGroupDuration));
   int frames=(int)cursor;float[] mix=new float[frames];
   for(Event e:events){int dest=(int)(e.start%frames);for(int i=0;i<e.sample.frameCount();i++){if((i&4095)==0)check(cancelled);mix[dest]+=e.sample.mono[i]*EVENT_GAIN;if(++dest==frames)dest=0;}}
   float peak=0;for(float v:mix){if(!Float.isFinite(v))throw new IllegalArgumentException("混音产生了非有限数值");peak=Math.max(peak,Math.abs(v));}

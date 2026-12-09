@@ -87,11 +87,39 @@ public class DrumLoopRendererTest {
         assertEquals(0.5f, loop.cardProgress(101L, 240), 0.001f);
         assertEquals(1f, loop.cardProgress(101L, 480), 0.001f);
         assertEquals(0f, loop.cardProgress(102L, 0), 0f);
-        assertEquals(0.5f, loop.cardProgress(102L, 480), 0.001f);
+        assertEquals(0.5f, loop.cardProgress(102L, 240), 0.001f);
+        assertEquals(1f, loop.cardProgress(102L, 480), 0.001f);
         float[] levels = new float[8];
         loop.sampleRmsAt(0, levels);
         assertEquals(0.17f, levels[0], 0.001f);
         for (int i = 1; i < 8; i++) assertEquals(0f, levels[i], 0f);
+    }
+
+    @Test public void awaitCardsShareFollowingBlockProgressGroup() {
+        PcmSample[] samples = bank(new float[]{0.2f,0.2f,0.2f,0.2f});
+        DrumLoopRenderer.RenderedLoop loop = DrumLoopRenderer.render(Arrays.asList(
+                new DrumLoopRenderer.Card(201L,true,0,false,"BPM","120","1","1"),
+                new DrumLoopRenderer.Card(202L,true,1,false,"BPM","120","1","1"),
+                new DrumLoopRenderer.Card(203L,true,2,true,"BPM","120","1","1"),
+                new DrumLoopRenderer.Card(204L,false,0,false,"ms","20","1","1")
+        ), samples);
+        for (long id : new long[]{201L,202L,203L}) {
+            assertEquals(0f, loop.cardProgress(id,0), 0f);
+            assertEquals(0.5f, loop.cardProgress(id,240), 0.001f);
+            assertEquals(1f, loop.cardProgress(id,480), 0.001f);
+        }
+        assertEquals(0f, loop.cardProgress(204L,480), 0f);
+    }
+
+    @Test public void trailingAwaitsJoinFirstGroupAcrossLoopSeam() {
+        PcmSample[] samples = bank(new float[]{0.2f,0.2f,0.2f,0.2f});
+        DrumLoopRenderer.RenderedLoop loop = DrumLoopRenderer.render(Arrays.asList(
+                new DrumLoopRenderer.Card(301L,false,0,false,"ms","20","1","1"),
+                new DrumLoopRenderer.Card(302L,true,0,false,"BPM","120","1","1")
+        ), samples);
+        assertEquals(0.5f, loop.cardProgress(301L,240), 0.001f);
+        assertEquals(0.5f, loop.cardProgress(302L,240), 0.001f);
+        assertEquals(1f, loop.cardProgress(302L,480), 0.001f);
     }
 
     @Test public void invalidPlansAreRejected() {

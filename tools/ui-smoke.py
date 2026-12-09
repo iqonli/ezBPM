@@ -16,7 +16,7 @@ OUT.mkdir(exist_ok=True)
 
 
 def adb(*args):
-    return subprocess.check_output(["adb", *map(str, args)])
+    return subprocess.check_output(["adb", *map(str, args)], timeout=30)
 
 
 def nodes():

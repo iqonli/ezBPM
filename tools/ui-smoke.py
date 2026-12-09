@@ -53,6 +53,13 @@ def tap_desc(value, delay=0.25):
     tap_node(find_desc(value), delay)
 
 
+def tap_last_text(value, delay=0.25):
+    matches = [node for node in nodes() if node.get("text") == value]
+    if not matches:
+        raise AssertionError(f"UI text not found: {value}")
+    tap_node(matches[-1], delay)
+
+
 def wait_text(value, timeout=6):
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -151,8 +158,8 @@ screenshot("05-paused")
 
 # Persist a changed sequence, force-stop, and confirm it returns.
 tap_desc("在底部添加卡片")
-wait_text("添加")
-tap_text("WAIT")
+wait_text("添加卡片")
+tap_last_text("WAIT")
 time.sleep(1)
 before = sum(1 for node in nodes() if node.get("text") == "WAIT")
 adb("shell", "am", "force-stop", "com.iqonli.ezbpm")

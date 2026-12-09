@@ -63,8 +63,8 @@ public final class LoopFormatCodec {
                 if(command.play) {
                     object.put("type","play"); object.put("mode",command.block?"block":"await"); object.put("sample",command.sample);
                 } else {
-                    object.put("type","wait"); object.put("value",new BigDecimal(command.value)); object.put("unit",command.unit);
-                    object.put("numerator",new BigDecimal(command.numerator)); object.put("denominator",new BigDecimal(command.denominator));
+                    object.put("type","wait"); object.put("value",jsonNumber(command.value)); object.put("unit",command.unit);
+                    object.put("numerator",jsonNumber(command.numerator)); object.put("denominator",jsonNumber(command.denominator));
                 }
                 array.put(object);
             }
@@ -79,8 +79,8 @@ public final class LoopFormatCodec {
         for(Command command:commands) {
             if(out.length()>0)out.append('\n');
             if(command.play)out.append("play,").append(command.block?"block":"await").append(',').append(command.sample);
-            else out.append("wait,").append(number(command.value)).append(',').append(command.unit).append(',')
-                    .append(number(command.numerator)).append(',').append(number(command.denominator));
+            else out.append("wait,").append(displayNumber(command.value)).append(',').append(command.unit).append(',')
+                    .append(displayNumber(command.numerator)).append(',').append(displayNumber(command.denominator));
         }
         return out.toString();
     }
@@ -204,6 +204,17 @@ public final class LoopFormatCodec {
             if(n.signum()<0)throw lineError(line,"numerator 不能小于 0");
             if(d.signum()<=0)throw lineError(line,"denominator 必须大于 0");
         } catch(NumberFormatException error) { throw lineError(line,"value、numerator、denominator 必须是有限数字"); }
+    }
+
+    private static Object jsonNumber(String value) {
+        try { return new BigDecimal(number(value)); }
+        catch (RuntimeException invalid) { return JSONObject.NULL; }
+    }
+
+    private static String displayNumber(String value) {
+        if (value == null) return "";
+        try { return number(value); }
+        catch (RuntimeException invalid) { return value.trim(); }
     }
 
     private static String number(String value) {

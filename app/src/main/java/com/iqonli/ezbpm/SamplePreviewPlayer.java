@@ -45,11 +45,8 @@ public final class SamplePreviewPlayer {
 
     public boolean isPlaying() {
         for (Session session : sessions) {
-            AudioTrack track = session.track;
-            if (session.cancelled.get()) continue;
-            if (track == null) return true;
-            try { if (track.getPlayState() == AudioTrack.PLAYSTATE_PLAYING) return true; }
-            catch (RuntimeException ignored) {}
+            Thread worker = session.thread;
+            if (!session.cancelled.get() && worker != null && worker.isAlive()) return true;
         }
         return false;
     }

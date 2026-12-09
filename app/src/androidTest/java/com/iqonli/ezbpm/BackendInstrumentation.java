@@ -52,13 +52,32 @@ public final class BackendInstrumentation extends Instrumentation {
         AtomicBoolean result=new AtomicBoolean();runOnMainSync(()->result.set((Boolean)field(activity,name)));return result.get();
     }
     private void tapTempoThroughRealTouch(MainActivity activity) throws Exception {
+        runOnMainSync(()->{
+            TextView[] tabs=(TextView[])field(activity,"tabs");
+            ((View)tabs[0].getParent()).performClick();
+        });
+        await(()->{
+            AtomicBoolean ready=new AtomicBoolean();
+            runOnMainSync(()->{
+                View surface=findDescription(activity.getWindow().getDecorView(),"点击测速区域");
+                ready.set(surface!=null&&surface.isShown()&&surface.getWidth()>0&&surface.getHeight()>0);
+            });
+            return ready.get();
+        });
         final int[] point=new int[2];
-        runOnMainSync(()->{android.view.View value=(android.view.View)field(activity,"tapValue");value.getLocationOnScreen(point);point[0]+=value.getWidth()/2;point[1]+=value.getHeight()/2;});
+        runOnMainSync(()->{
+            View surface=findDescription(activity.getWindow().getDecorView(),"点击测速区域");
+            surface.getLocationOnScreen(point);
+            point[0]+=surface.getWidth()/2;point[1]+=surface.getHeight()/2;
+        });
         for(int i=0;i<3;i++){
-            long time=android.os.SystemClock.uptimeMillis();
-            android.view.MotionEvent down=android.view.MotionEvent.obtain(time,time,android.view.MotionEvent.ACTION_DOWN,point[0],point[1],0);
-            android.view.MotionEvent up=android.view.MotionEvent.obtain(time,time+1,android.view.MotionEvent.ACTION_UP,point[0],point[1],0);
-            sendPointerSync(down);sendPointerSync(up);down.recycle();up.recycle();if(i<2)Thread.sleep(500);
+            long downTime=android.os.SystemClock.uptimeMillis();
+            android.view.MotionEvent down=android.view.MotionEvent.obtain(downTime,downTime,android.view.MotionEvent.ACTION_DOWN,point[0],point[1],0);
+            sendPointerSync(down);down.recycle();
+            long upTime=Math.max(downTime+1,android.os.SystemClock.uptimeMillis());
+            android.view.MotionEvent up=android.view.MotionEvent.obtain(downTime,upTime,android.view.MotionEvent.ACTION_UP,point[0],point[1],0);
+            sendPointerSync(up);up.recycle();
+            if(i<2)Thread.sleep(500);
         }
         runOnMainSync(()->{Double bpm=(Double)field(activity,"stableBpm");check(bpm!=null&&bpm>=100&&bpm<=130,"TAP touch tempo: "+bpm);});
         Thread.sleep(3200);runOnMainSync(()->check(field(activity,"stableBpm")==null,"idle TAP did not clear"));

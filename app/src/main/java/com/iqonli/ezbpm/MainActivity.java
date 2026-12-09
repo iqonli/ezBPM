@@ -321,7 +321,7 @@ public class MainActivity extends Activity {
     private View dragTargets;
     private android.widget.ImageView ghost,fabGhost;
     private LinearLayout dropPanel;
-    private float pointerX,pointerY;
+    private float pointerX,pointerY,dragGrabX;
     private int releaseAction,hoverAction;
     private android.animation.ObjectAnimator scaleAnimation,opacityAnimation;
     private android.animation.ValueAnimator tintAnimation;
@@ -348,7 +348,7 @@ public class MainActivity extends Activity {
                     clearInput();draggedId=h.getItemId();releaseAction=0;
                     overlay=(FrameLayout)getWindow().getDecorView();overlay.getLocationOnScreen(overlayOrigin);
                     ghost=snapshot(h.itemView,dp(24));
-                    ghost.setPivotX(pointerX-screenPosition[0]);ghost.setPivotY(pointerY-screenPosition[1]);
+                    dragGrabX=pointerX-screenPosition[0];ghost.setPivotX(dragGrabX);ghost.setPivotY(pointerY-screenPosition[1]);
                     fabGhost=snapshot(addButton,dp(40));
                     addButton.setVisibility(View.INVISIBLE);h.itemView.setAlpha(0);
                     h.itemView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
@@ -359,8 +359,11 @@ public class MainActivity extends Activity {
                 super.onChildDraw(canvas,r,h,dx,dy,state,active);
                 if(h.getItemId()==draggedId&&ghost!=null) {
                     h.itemView.getLocationOnScreen(screenPosition);overlay.getLocationOnScreen(overlayOrigin);
-                    ghost.setX(screenPosition[0]-overlayOrigin[0]);ghost.setY(screenPosition[1]-overlayOrigin[1]);
-                    if(active)updateDropPanel(dropAction());
+                    int itemX=screenPosition[0],itemY=screenPosition[1];
+                    int action=active?dropAction():0;
+                    ghost.setX(active&&action!=0?pointerX-dragGrabX-overlayOrigin[0]:itemX-overlayOrigin[0]);
+                    ghost.setY(itemY-overlayOrigin[1]);
+                    if(active)updateDropPanel(action);
                 }
             }
             @Override public int interpolateOutOfBoundsScroll(RecyclerView r,int size,int out,int total,long elapsed) {
@@ -461,7 +464,7 @@ public class MainActivity extends Activity {
         for(int y=0;y<2;y++) {
             LinearLayout line=row();
             for(int x=0;x<4;x++) {
-                final int n=y*4+x; Button b=button(""+(n+1),item.sample==n);
+                final int n=y*4+x; Button b=button(""+(n+1),item.sample==n);b.setTextSize(17);b.setPadding(0,0,0,0);
                 choices.add(b); line.addView(b,lp(0,48,1));
                 b.setOnClickListener(v->{
                     if(!editable())return; item.sample=n;
@@ -474,13 +477,20 @@ public class MainActivity extends Activity {
             }
             samplesRow.addView(line);
         }
-        FrameLayout layout=new FrameLayout(this);
-        LinearLayout controls=row();controls.addView(new View(this),lp(0,1,.35f));controls.addView(samplesRow,lp(0,-2,.65f));
-        layout.addView(controls,new FrameLayout.LayoutParams(-1,dp(96),Gravity.TOP));
+        FrameLayout layout=new FrameLayout(this) {
+            @Override protected void onMeasure(int widthSpec,int heightSpec) {
+                int cellWidth=sampleButtons[0].getMeasuredWidth();
+                if(cellWidth<=0)cellWidth=Math.max(1,(pageHost.getMeasuredWidth()-dp(24))/8);
+                samplesRow.getLayoutParams().width=cellWidth*4;
+                super.onMeasure(widthSpec,heightSpec);
+            }
+        };
+        layout.addView(samplesRow,new FrameLayout.LayoutParams(dp(192),dp(96),Gravity.TOP|Gravity.END));
         Button mode=textButton(item.block?"BLOCK":"AWAIT");swap(mode);
         mode.setOnClickListener(v->{if(!editable())return;item.block=!item.block;mode.setText(item.block?"BLOCK":"AWAIT");swap(mode);});
-        layout.addView(mode,new FrameLayout.LayoutParams(dp(112),dp(48),Gravity.BOTTOM|Gravity.START));
-        card.addView(layout,lp(-1,144));
+        FrameLayout.LayoutParams modePosition=new FrameLayout.LayoutParams(dp(112),dp(48),Gravity.TOP|Gravity.START);
+        modePosition.topMargin=dp(48);layout.addView(mode,modePosition);
+        card.addView(layout,lp(-1,96));
     }
     private void updateSampleSelection(CardItem item, ArrayList<Button> choices, ArrayList<View> marks) {
         for (int i = 0; i < choices.size(); i++) {
@@ -498,7 +508,9 @@ public class MainActivity extends Activity {
         EditText value = input(item.value, "速度或毫秒值"); value.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         r.addView(value, lp(100, 48));
         Button unit = textButton(item.unit); unit.setPadding(dp(8), 0, dp(4), 0); swap(unit);
-        r.addView(unit, lp(84, 48));layout.addView(r,new FrameLayout.LayoutParams(dp(184),dp(48),Gravity.BOTTOM|Gravity.START));
+        r.addView(unit, lp(84, 48));
+        FrameLayout.LayoutParams valuePosition=new FrameLayout.LayoutParams(dp(184),dp(48),Gravity.BOTTOM|Gravity.START);
+        valuePosition.bottomMargin=dp(12);layout.addView(r,valuePosition);
         LinearLayout upper=column();
         LinearLayout fraction = row(); fraction.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         EditText numerator = input(item.numerator, "分子"), denominator = input(item.denominator, "分母");

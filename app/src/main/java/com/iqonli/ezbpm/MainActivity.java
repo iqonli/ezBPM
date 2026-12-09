@@ -171,7 +171,7 @@ public class MainActivity extends Activity {
         cp.setMargins(dp(24), 0, dp(24), dp(88)); tapSurface.addView(center, cp);
         tapSurface.setOnClickListener(v -> {
             taps++; beatMarks.invalidate();
-            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            v.performHapticFeedback(android.os.Build.VERSION.SDK_INT>=30?HapticFeedbackConstants.REJECT:HapticFeedbackConstants.LONG_PRESS);
         });
 
         LinearLayout dock = column(); dock.setPadding(dp(12), dp(8), dp(12), dp(8));
@@ -369,19 +369,35 @@ public class MainActivity extends Activity {
             @Override public int interpolateOutOfBoundsScroll(RecyclerView r,int size,int out,int total,long elapsed) {
                 return hoverAction!=0?0:super.interpolateOutOfBoundsScroll(r,size,out,total,elapsed);
             }
+            @Override public long getAnimationDuration(RecyclerView r,int type,float dx,float dy) {
+                return releaseAction==1?0:super.getAnimationDuration(r,type,dx,dy);
+            }
             @Override public void clearView(RecyclerView r,RecyclerView.ViewHolder holder) {
-                super.clearView(r,holder);holder.itemView.setAlpha(editable()?1f:.55f);
+                super.clearView(r,holder);holder.itemView.setAlpha(releaseAction==1&&holder.getItemId()==draggedId?0f:(editable()?1f:.55f));
                 if(holder.getItemId()==draggedId)finishNativeDrag();
             }
         });
         touchHelper.attachToRecyclerView(list);
     }
     private void installDrag(CardHolder holder) {
+        final float[] down=new float[2];final boolean[] armed={false};
         holder.drag.setOnTouchListener((v,e)->{
-            if(e.getActionMasked()==MotionEvent.ACTION_DOWN&&editable()&&draggedId==NO_CARD) {
-                pointerX=e.getRawX();pointerY=e.getRawY();touchHelper.startDrag(holder);return true;
+            switch(e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    if(!editable()||draggedId!=NO_CARD)return false;
+                    down[0]=e.getRawX();down[1]=e.getRawY();armed[0]=true;
+                    v.getParent().requestDisallowInterceptTouchEvent(true);return true;
+                case MotionEvent.ACTION_MOVE:
+                    if(armed[0]&&Math.hypot(e.getRawX()-down[0],e.getRawY()-down[1])>android.view.ViewConfiguration.get(this).getScaledTouchSlop()){
+                        armed[0]=false;v.getParent().requestDisallowInterceptTouchEvent(false);
+                        pointerX=e.getRawX();pointerY=e.getRawY();touchHelper.startDrag(holder);
+                    }
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    armed[0]=false;v.setPressed(false);v.getParent().requestDisallowInterceptTouchEvent(false);return true;
+                default:return false;
             }
-            return false;
         });
     }
     private android.widget.ImageView snapshot(View view,float elevation) {
@@ -402,10 +418,11 @@ public class MainActivity extends Activity {
         if(action!=0&&dropPanel==null) {
             dropPanel=row();
             for(int i=0;i<2;i++){
+                FrameLayout target=new FrameLayout(this);target.setBackgroundColor(i==0?0xFFD32F2F:BLUE);
                 android.widget.ImageView icon=new android.widget.ImageView(this);
                 icon.setImageResource(i==0?R.drawable.ic_delete:R.drawable.ic_copy);icon.setImageTintList(ColorStateList.valueOf(WHITE));
-                icon.setBackgroundColor(i==0?0xFFD32F2F:BLUE);icon.setPadding(dp(32),dp(16),dp(32),dp(16));
-                dropPanel.addView(icon,lp(0,-1,1));
+                icon.setPadding(dp(32),dp(16),dp(32),dp(16));icon.setScaleX(.6f);icon.setScaleY(.6f);
+                target.addView(icon,new FrameLayout.LayoutParams(-1,-1));dropPanel.addView(target,lp(0,-1,1));
             }
             pageHost.getLocationOnScreen(screenPosition);
             FrameLayout.LayoutParams params=new FrameLayout.LayoutParams(targetBounds.width(),targetBounds.height(),Gravity.TOP|Gravity.START);
@@ -413,6 +430,12 @@ public class MainActivity extends Activity {
         }
         if(dropPanel!=null)dropPanel.setVisibility(action==0?View.GONE:View.VISIBLE);
         if(action!=hoverAction&&ghost!=null) {
+            if(action!=0)ghost.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            if(dropPanel!=null)for(int i=0;i<2;i++){
+                View icon=((FrameLayout)dropPanel.getChildAt(i)).getChildAt(0);
+                float size=action==i+1?.72f:.6f;
+                icon.animate().cancel();icon.animate().scaleX(size).scaleY(size).setDuration(120).start();
+            }
             if(scaleAnimation!=null)scaleAnimation.cancel();
             if(opacityAnimation!=null)opacityAnimation.cancel();
             if(tintAnimation!=null)tintAnimation.cancel();
@@ -503,31 +526,20 @@ public class MainActivity extends Activity {
     }
 
     private void buildWait(LinearLayout card, CardItem item) {
-        FrameLayout layout=new FrameLayout(this);
-        LinearLayout r = row(); r.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        EditText value = input(item.value, "速度或毫秒值"); value.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        r.addView(value, lp(100, 48));
-        Button unit = textButton(item.unit); unit.setPadding(dp(8), 0, dp(4), 0); swap(unit);
-        r.addView(unit, lp(84, 48));
-        FrameLayout.LayoutParams valuePosition=new FrameLayout.LayoutParams(dp(184),dp(48),Gravity.BOTTOM|Gravity.START);
-        valuePosition.bottomMargin=dp(12);layout.addView(r,valuePosition);
-        LinearLayout upper=column();
-        LinearLayout fraction = row(); fraction.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        EditText numerator = input(item.numerator, "分子"), denominator = input(item.denominator, "分母");
-        fraction.addView(numerator, lp(54, 44));
-        TextView slash = label("/", 18, MUTED); slash.setGravity(Gravity.CENTER); fraction.addView(slash, lp(18, 44));
-        fraction.addView(denominator, lp(54, 44)); upper.addView(fraction, lp(-1, 44));
-        TextView result = label("", 13, MUTED); result.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        upper.addView(result, lp(-1, 28)); waitResult(item, result);
-        layout.addView(upper,new FrameLayout.LayoutParams(dp(150),dp(72),Gravity.TOP|Gravity.END));
-        card.addView(layout,lp(-1,128));
-        watch(value, s -> { item.value = s; waitResult(item, result); });
-        watch(numerator, s -> { item.numerator = s; waitResult(item, result); });
-        watch(denominator, s -> { item.denominator = s; waitResult(item, result); });
-        unit.setOnClickListener(v -> {
-            if (!editable()) return;
-            item.unit = item.unit.equals("BPM") ? "ms" : "BPM"; unit.setText(item.unit); swap(unit); waitResult(item, result);
-        });
+        LinearLayout line=row();
+        EditText value=input(item.value,"速度或毫秒值");value.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+        line.addView(value,lp(0,48,1));
+        Button unit=textButton(item.unit);unit.setPadding(dp(6),0,dp(4),0);swap(unit);line.addView(unit,lp(84,48));
+        EditText numerator=input(item.numerator,"分子"),denominator=input(item.denominator,"分母");
+        line.addView(numerator,lp(54,48));
+        TextView slash=label("/",18,MUTED);slash.setGravity(Gravity.CENTER);line.addView(slash,lp(18,48));
+        line.addView(denominator,lp(54,48));card.addView(line,lp(-1,48));
+        TextView result=label("",13,MUTED);result.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+        card.addView(result,lp(-1,28));card.addView(new View(this),lp(-1,20));waitResult(item,result);
+        watch(value,x->{item.value=x;waitResult(item,result);});
+        watch(numerator,x->{item.numerator=x;waitResult(item,result);});
+        watch(denominator,x->{item.denominator=x;waitResult(item,result);});
+        unit.setOnClickListener(v->{if(!editable())return;item.unit=item.unit.equals("BPM")?"ms":"BPM";unit.setText(item.unit);swap(unit);waitResult(item,result);});
     }
 
     private void waitResult(CardItem item, TextView output) {
@@ -639,7 +651,11 @@ public class MainActivity extends Activity {
         pointerX=e.getRawX();pointerY=e.getRawY();
         if(draggedId!=NO_CARD) {
             if(e.getActionMasked()==MotionEvent.ACTION_MOVE)updateDropPanel(dropAction());
-            else if(e.getActionMasked()==MotionEvent.ACTION_UP){releaseAction=dropAction();updateDropPanel(0);}
+            else if(e.getActionMasked()==MotionEvent.ACTION_UP){
+                releaseAction=dropAction();
+                if(releaseAction==1&&ghost!=null)ghost.setVisibility(View.INVISIBLE);
+                updateDropPanel(0);
+            }
             else if(e.getActionMasked()==MotionEvent.ACTION_CANCEL){releaseAction=0;updateDropPanel(0);}
         }
         if (e.getActionMasked() == MotionEvent.ACTION_DOWN && getCurrentFocus() instanceof EditText) {

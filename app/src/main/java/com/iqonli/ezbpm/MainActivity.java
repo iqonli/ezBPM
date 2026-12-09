@@ -998,33 +998,57 @@ public class MainActivity extends Activity {
                 }).show();
     }
     private void rememberCard(CardItem item) {
-        CardItem memory=new CardItem(0L,item.play);
-        memory.sample=item.sample;memory.block=item.block;memory.unit=item.unit;memory.value=item.value;
-        memory.numerator=item.numerator;memory.denominator=item.denominator;
-        if(item.play)playMemory=memory;else waitMemory=memory;
+        CardItem memory = new CardItem(0L, item.play);
+        memory.samples = new ArrayList<>(item.samples);
+        memory.block = item.block; memory.vibration = item.vibration;
+        memory.unit = item.unit; memory.value = item.value;
+        memory.numerator = item.numerator; memory.denominator = item.denominator;
+        if (item.play) playMemory = memory; else waitMemory = memory;
     }
+
     private CardItem createCard(boolean play) {
-        CardItem card=new CardItem(nextId++,play),memory=play?playMemory:waitMemory;
-        if(memory!=null){
-            card.sample=memory.sample;card.block=memory.block;card.unit=memory.unit;card.value=memory.value;
-            card.numerator=memory.numerator;card.denominator=memory.denominator;
+        CardItem card = new CardItem(nextId++, play), memory = play ? playMemory : waitMemory;
+        if (memory != null) {
+            card.samples = new ArrayList<>(memory.samples);
+            card.block = memory.block; card.vibration = memory.vibration;
+            card.unit = memory.unit; card.value = memory.value;
+            card.numerator = memory.numerator; card.denominator = memory.denominator;
         }
         return card;
     }
-    private JSONObject cardMemoryToJson(CardItem card)throws Exception{
-        JSONObject json=new JSONObject();json.put("sample",card.sample);json.put("block",card.block);
-        json.put("unit",card.unit);json.put("value",card.value);json.put("numerator",card.numerator);json.put("denominator",card.denominator);
+
+    private JSONObject cardMemoryToJson(CardItem card) throws Exception {
+        JSONObject json = new JSONObject();
+        JSONArray sampleIndices = new JSONArray();
+        for (int sample : card.samples) sampleIndices.put(sample);
+        json.put("sampleIndices", sampleIndices); json.put("block", card.block); json.put("vibration", card.vibration);
+        json.put("unit", card.unit); json.put("value", card.value);
+        json.put("numerator", card.numerator); json.put("denominator", card.denominator);
         return json;
     }
-    private CardItem cardMemoryFromJson(JSONObject json,boolean play){
-        if(json==null)return null;
-        CardItem card=new CardItem(0L,play);card.sample=Math.max(0,Math.min(7,json.optInt("sample",0)));
-        card.block=json.optBoolean("block",false);card.unit=json.optString("unit","BPM");
-        card.value=json.optString("value","120");card.numerator=json.optString("numerator","1");card.denominator=json.optString("denominator","1");
+
+    private CardItem cardMemoryFromJson(JSONObject json, boolean play) {
+        if (json == null) return null;
+        CardItem card = new CardItem(0L, play);
+        JSONArray saved = json.optJSONArray("sampleIndices");
+        if (saved != null) {
+            card.samples.clear();
+            for (int i = 0; i < saved.length(); i++) {
+                int sample = saved.optInt(i, -1);
+                if (sample >= 0 && !card.samples.contains(sample)) card.samples.add(sample);
+            }
+        } else if (json.has("sample")) {
+            card.samples = new ArrayList<>(Collections.singletonList(Math.max(0, json.optInt("sample", 0))));
+        }
+        if (card.samples.isEmpty()) card.samples.add(0);
+        card.block = json.optBoolean("block", false); card.vibration = json.optBoolean("vibration", false);
+        card.unit = json.optString("unit", "BPM"); card.value = json.optString("value", "120");
+        card.numerator = json.optString("numerator", "1"); card.denominator = json.optString("denominator", "1");
         return card;
     }
+
     private void resetSample(int slot) {
-        if (!editable() || slot < 0 || slot >= 8) return;
+        if (!editable() || slot < 0 || slot >= samples.length) return;
         String oldUri = sampleUris[slot];
         final int token;
         synchronized (PcmSampleStore.class) {
@@ -1039,10 +1063,13 @@ public class MainActivity extends Activity {
         }
         if (previewPlayer != null) previewPlayer.stop();
         sampleUris[slot] = null;
-        sampleBuiltIn[slot] = true;
-        samples[slot] = BuiltInSamples.NAMES[slot];
+        sampleBuiltIn[slot] = slot < BuiltInSamples.NAMES.length;
+        samples[slot] = slot < BuiltInSamples.NAMES.length ? BuiltInSamples.NAMES[slot] : "Sample " + (slot + 1);
         pcmSamples[slot] = null;
         sampleSourceFiles[slot] = null;
+        if (slot >= BuiltInSamples.NAMES.length) {
+            updateSampleDescriptions(); saveProjectNow(); scheduleHotRender(); return;
+        }
         final int index = slot;
         sampleJobs++;
         sampleExecutor.execute(() -> {
@@ -1336,7 +1363,7 @@ public class MainActivity extends Activity {
     private void updateSampleDescriptions() {
         for (int i = 0; i < sampleButtons.length; i++) {
             if (sampleButtons[i] != null) {
-                sampleButtons[i].setContentDescription("音色 " + (i + 1) + "，" + samples[i] + "，点击导入，长按恢复内置音色");
+                sampleButtons[i].setContentDescription("Sample " + (i + 1) + ", " + samples[i] + ", tap to import, hold to reset");
             }
         }
     }
@@ -1354,17 +1381,19 @@ public class MainActivity extends Activity {
 
             JSONArray savedSamples = project.optJSONArray("samples");
             if (savedSamples != null) {
-                for (int i = 0; i < Math.min(8, savedSamples.length()); i++) {
+                resizeSampleBank(savedSamples.length());
+                for (int i = 0; i < savedSamples.length(); i++) {
                     JSONObject item = savedSamples.optJSONObject(i);
                     if (item == null) continue;
-                    String savedName = item.optString("name", BuiltInSamples.NAMES[i]);
+                    String defaultName = i < BuiltInSamples.NAMES.length ? BuiltInSamples.NAMES[i] : "Sample " + (i + 1);
+                    String savedName = item.optString("name", defaultName);
                     String uri = item.optString("uri", "");
                     boolean builtIn = item.has("builtIn")
                             ? item.optBoolean("builtIn", false)
                             : uri.isEmpty() && BuiltInSamples.isDefaultNameForSlot(i, savedName);
                     if (!uri.isEmpty()) builtIn = false;
-                    sampleBuiltIn[i] = builtIn;
-                    samples[i] = builtIn ? BuiltInSamples.NAMES[i] : savedName;
+                    sampleBuiltIn[i] = builtIn && i < BuiltInSamples.NAMES.length;
+                    samples[i] = sampleBuiltIn[i] ? BuiltInSamples.NAMES[i] : savedName;
                     sampleUris[i] = uri.isEmpty() ? null : uri;
                 }
             }
@@ -1383,8 +1412,19 @@ public class MainActivity extends Activity {
                     id = nextId; ids.add(id);
                 }
                 CardItem card = new CardItem(id, item.optBoolean("play", false));
-                card.sample = Math.max(0, Math.min(7, item.optInt("sample", 0)));
+                JSONArray sampleIndices = item.optJSONArray("sampleIndices");
+                if (sampleIndices != null) {
+                    card.samples.clear();
+                    for (int j = 0; j < sampleIndices.length(); j++) {
+                        int sample = sampleIndices.optInt(j, -1);
+                        if (sample >= 0 && !card.samples.contains(sample)) card.samples.add(sample);
+                    }
+                } else {
+                    card.samples = new ArrayList<>(Collections.singletonList(Math.max(0, item.optInt("sample", 0))));
+                }
+                if (card.samples.isEmpty()) card.samples.add(0);
                 card.block = item.optBoolean("block", false);
+                card.vibration = item.optBoolean("vibration", false);
                 card.unit = item.optString("unit", "BPM");
                 card.value = item.optString("value", "120");
                 card.numerator = item.optString("numerator", "1");
@@ -1415,7 +1455,7 @@ public class MainActivity extends Activity {
             project.put("waitMemory", waitMemory == null ? JSONObject.NULL : cardMemoryToJson(waitMemory));
 
             JSONArray savedSamples = new JSONArray();
-            for (int i = 0; i < 8; i++) {
+            for (int i = 0; i < samples.length; i++) {
                 JSONObject item = new JSONObject();
                 item.put("name", samples[i]);
                 item.put("uri", sampleUris[i] == null ? "" : sampleUris[i]);
@@ -1429,7 +1469,10 @@ public class MainActivity extends Activity {
                 JSONObject item = new JSONObject();
                 item.put("id", card.id);
                 item.put("play", card.play);
-                item.put("sample", card.sample);
+                JSONArray sampleIndices = new JSONArray();
+                for (int sample : card.samples) sampleIndices.put(sample);
+                item.put("sampleIndices", sampleIndices);
+                item.put("vibration", card.vibration);
                 item.put("block", card.block);
                 item.put("unit", card.unit);
                 item.put("value", card.value);
@@ -1530,7 +1573,7 @@ public class MainActivity extends Activity {
         final int generation = renderGeneration.incrementAndGet();
         final ArrayList<DrumLoopRenderer.Card> plan = new ArrayList<>();
         for (CardItem item : cards) {
-            plan.add(new DrumLoopRenderer.Card(item.id, item.play, item.sample, item.block,
+            plan.add(new DrumLoopRenderer.Card(item.id, item.play, item.samples, item.block, item.vibration,
                     item.unit, item.value, item.numerator, item.denominator));
         }
         final PcmSample[] bank = pcmSamples.clone();
@@ -1753,13 +1796,19 @@ public class MainActivity extends Activity {
         view.performHapticFeedback(feedback);
     }
 
+    private List<Integer> oneBasedSamples(List<Integer> zeroBased) {
+        ArrayList<Integer> result = new ArrayList<>();
+        for (int sample : zeroBased) result.add(sample + 1);
+        return result;
+    }
+
     private void showLoopEditor() {
         if (!drumPage || !editable()) return;
         String remembered = getPreferences(MODE_PRIVATE).getString("loop_editor_format", "JSON");
         LoopFormatCodec.Format initial = "TEXT".equalsIgnoreCase(remembered) ? LoopFormatCodec.Format.TEXT : LoopFormatCodec.Format.JSON;
         ArrayList<LoopFormatCodec.Command> commands = new ArrayList<>();
         for (CardItem item : cards) commands.add(item.play
-                ? LoopFormatCodec.Command.play(item.block ? "block" : "await", item.sample + 1)
+                ? LoopFormatCodec.Command.play(item.block ? "block" : "await", oneBasedSamples(item.samples), item.vibration)
                 : LoopFormatCodec.Command.waitFor(item.value, item.unit, item.numerator, item.denominator));
 
         LinearLayout content = column();
@@ -1803,7 +1852,11 @@ public class MainActivity extends Activity {
                 long stagedNextId = nextId;
                 for (LoopFormatCodec.Command command : parsed.commands) {
                     CardItem item = new CardItem(stagedNextId++, command.play);
-                    if (command.play) { item.sample = command.sample - 1; item.block = command.block; }
+                    if (command.play) {
+                        item.samples.clear();
+                        for (int sample : command.samples) item.samples.add(sample - 1);
+                        item.block = command.block; item.vibration = command.vibration;
+                    }
                     else {
                         item.value = command.value; item.unit = command.unit.equals("bpm") ? "BPM" : "ms";
                         item.numerator = command.numerator; item.denominator = command.denominator;

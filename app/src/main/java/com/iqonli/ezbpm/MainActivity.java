@@ -2124,7 +2124,7 @@ public class MainActivity extends Activity {
             case HAPTIC_CONFIRM:
                 feedback = Build.VERSION.SDK_INT >= 30 ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.VIRTUAL_KEY; break;
             case HAPTIC_DELETE:
-                feedback = Build.VERSION.SDK_INT >= 30 ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.VIRTUAL_KEY; break;
+                feedback = Build.VERSION.SDK_INT >= 30 ? HapticFeedbackConstants.REJECT : HapticFeedbackConstants.VIRTUAL_KEY; break;
             case HAPTIC_LONG_PRESS: feedback = HapticFeedbackConstants.LONG_PRESS; break;
             default: feedback = HapticFeedbackConstants.VIRTUAL_KEY; break;
         }

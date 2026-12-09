@@ -18,9 +18,11 @@ public final class LoopPlaybackEngine {
     public static final class PlaybackPosition {
         public final DrumLoopRenderer.RenderedLoop loop;
         public final int frame;
-        PlaybackPosition(DrumLoopRenderer.RenderedLoop loop, int frame) {
+        public final long elapsedFrames;
+        PlaybackPosition(DrumLoopRenderer.RenderedLoop loop, int frame, long elapsedFrames) {
             this.loop = loop;
             this.frame = frame;
+            this.elapsedFrames = elapsedFrames;
         }
     }
 
@@ -120,7 +122,7 @@ public final class LoopPlaybackEngine {
             if (selected > 0) timeline.subList(0, selected).clear();
             Segment segment = timeline.get(0);
             long elapsed = Math.max(0L, head - segment.start);
-            return new PlaybackPosition(segment.loop, (int) (elapsed % segment.loop.frameCount));
+            return new PlaybackPosition(segment.loop, (int) (elapsed % segment.loop.frameCount), elapsed);
         }
     }
 

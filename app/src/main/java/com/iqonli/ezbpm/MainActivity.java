@@ -139,6 +139,8 @@ public class MainActivity extends Activity {
     private boolean renderPlanInvalid;
     private int sampleJobs;
     private boolean waitingForSamples;
+    private DrumLoopRenderer.RenderedLoop vibrationLoop;
+    private long lastVibrationElapsed = -1L;
 
     private static class CardItem {
         long id;
@@ -1414,6 +1416,7 @@ public class MainActivity extends Activity {
             choreographer.postFrameCallback(visualFrameCallback);
             return;
         }
+        vibrationLoop = null; lastVibrationElapsed = -1L;
         resetSampleMeters();
         resetCardProgress();
     }
@@ -1422,8 +1425,34 @@ public class MainActivity extends Activity {
         LoopPlaybackEngine.PlaybackPosition position=loopPlayer.getPlaybackPosition();
         if(position==null)return;
         updateCardProgress(position);
+        updateVibration(position);
         requestSampleMeter(position);
     }
+    private void updateVibration(LoopPlaybackEngine.PlaybackPosition position) {
+        if (position == null || position.loop == null) return;
+        if (vibrationLoop != position.loop) {
+            vibrationLoop = position.loop;
+            lastVibrationElapsed = -1L;
+        }
+        long current = position.elapsedFrames;
+        if (current < lastVibrationElapsed) lastVibrationElapsed = -1L;
+        long from = lastVibrationElapsed + 1L;
+        long length = position.loop.frameCount;
+        if (from <= current) {
+            HashSet<Long> fired = new HashSet<>();
+            for (int frame : position.loop.vibrationFrames()) {
+                long firstCycle = Math.max(0L, (from - frame + length - 1L) / length);
+                long lastCycle = Math.max(-1L, (current - frame) / length);
+                for (long cycle = firstCycle; cycle <= lastCycle; cycle++) {
+                    long eventFrame = cycle * length + frame;
+                    if (eventFrame >= from && eventFrame <= current) fired.add(eventFrame);
+                }
+            }
+            if (!fired.isEmpty()) performHaptic(getWindow().getDecorView(), HAPTIC_CONFIRM);
+        }
+        lastVibrationElapsed = current;
+    }
+
     private void requestSampleMeter(LoopPlaybackEngine.PlaybackPosition position){
         if(meterExecutor==null||!meterPending.compareAndSet(false,true))return;
         final int generation=meterGeneration.get();

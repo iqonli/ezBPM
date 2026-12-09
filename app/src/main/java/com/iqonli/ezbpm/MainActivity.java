@@ -215,7 +215,7 @@ public class MainActivity extends Activity {
     private void buildDrum() {
         LinearLayout body = column(); pageHost.addView(body, new FrameLayout.LayoutParams(-1, -1));
         LinearLayout strip = compact() ? row() : column();
-        strip.setBackgroundColor(WHITE); body.addView(strip);
+        strip.setBackgroundColor(WHITE); body.addView(strip); dragTargets=strip;
         LinearLayout bank = column(); bank.setPadding(dp(12), dp(10), dp(12), dp(8)); bank.setBackgroundColor(WHITE);
         TextView bankTitle = label("音色", 13, MUTED); bankTitle.setPadding(dp(4), 0, 0, 0);
         bank.addView(bankTitle, lp(-1, 24));
@@ -343,10 +343,11 @@ public class MainActivity extends Activity {
     private CardHolder dragging;
     private android.widget.ImageView ghost;
     private LinearLayout dropPanel;
+    private View dragTargets;
+    private android.widget.ImageView fabGhost;
+    private float grabX;
     private float grabY;
     private boolean dropping;
-    private ViewGroup fabParent;
-    private ViewGroup.LayoutParams fabLayout;
     private void installDrag(CardHolder h) {
         h.drag.setOnTouchListener((v,e)->{
             if(e.getActionMasked()!=MotionEvent.ACTION_DOWN || !editable()) return false;
@@ -356,18 +357,25 @@ public class MainActivity extends Activity {
             h.card.draw(new Canvas(bitmap));
             ghost=new android.widget.ImageView(this);ghost.setImageBitmap(bitmap);
             FrameLayout decor=(FrameLayout)getWindow().getDecorView();
+            int[] origin=new int[2];decor.getLocationOnScreen(origin);
+            grabX=e.getRawX()-loc[0];
             decor.addView(ghost,new FrameLayout.LayoutParams(h.card.getWidth(),h.card.getHeight()));
-            ghost.setX(loc[0]);ghost.setY(loc[1]);ghost.setElevation(dp(24));h.card.setAlpha(0f);
-            fabParent=(ViewGroup)addButton.getParent();fabLayout=addButton.getLayoutParams();
+            ghost.setX(loc[0]-origin[0]);ghost.setY(loc[1]-origin[1]);ghost.setElevation(dp(24));h.card.setAlpha(0f);
+            // Lift a visual copy; the real FAB stays in its original parent and layout.
+            android.graphics.Bitmap fabBitmap=android.graphics.Bitmap.createBitmap(addButton.getWidth(),addButton.getHeight(),android.graphics.Bitmap.Config.ARGB_8888);
+            addButton.draw(new Canvas(fabBitmap));
+            fabGhost=new android.widget.ImageView(this);fabGhost.setImageBitmap(fabBitmap);
             int[] fabPosition=new int[2];addButton.getLocationOnScreen(fabPosition);
-            fabParent.removeView(addButton);decor.addView(addButton,new FrameLayout.LayoutParams(dp(56),dp(56)));
-            addButton.setX(fabPosition[0]);addButton.setY(fabPosition[1]);addButton.setTranslationZ(dp(32));return true;
+            decor.addView(fabGhost,new FrameLayout.LayoutParams(addButton.getWidth(),addButton.getHeight()));
+            fabGhost.setX(fabPosition[0]-origin[0]);fabGhost.setY(fabPosition[1]-origin[1]);fabGhost.setElevation(dp(40));
+            addButton.setVisibility(View.INVISIBLE);return true;
         });
     }
     private void moveDrag(MotionEvent e) {
-        ghost.setY(e.getRawY()-grabY); ghost.setX(e.getRawX()-dp(20));
-        int[] pos=new int[2];renderButton.getLocationOnScreen(pos);
-        boolean over=dropping || (e.getRawY()>=screenTop(pageHost) && e.getRawY()<pos[1]+renderButton.getHeight());
+        int[] origin=new int[2];getWindow().getDecorView().getLocationOnScreen(origin);
+        ghost.setY(e.getRawY()-grabY-origin[1]);ghost.setX(e.getRawX()-grabX-origin[0]);
+        Rect targets=new Rect();dragTargets.getGlobalVisibleRect(targets);
+        boolean over=targets.contains((int)e.getRawX(),(int)e.getRawY());
         if(over && dropPanel==null) {
             dropPanel=row();
             for(int i=0;i<2;i++) {
@@ -376,7 +384,10 @@ public class MainActivity extends Activity {
                 icon.setImageTintList(ColorStateList.valueOf(WHITE));icon.setBackgroundColor(i==0?0xFFD32F2F:BLUE);
                 icon.setPadding(dp(36),dp(16),dp(36),dp(16));dropPanel.addView(icon,lp(0,-1,1));
             }
-            pageHost.addView(dropPanel,new FrameLayout.LayoutParams(-1,-1,Gravity.TOP));
+            int[] host=new int[2];pageHost.getLocationOnScreen(host);
+            FrameLayout.LayoutParams panelParams=new FrameLayout.LayoutParams(targets.width(),targets.height(),Gravity.TOP|Gravity.START);
+            panelParams.leftMargin=targets.left-host[0];panelParams.topMargin=targets.top-host[1];
+            pageHost.addView(dropPanel,panelParams);
         }
         dropping=over;
         if(dropPanel!=null)dropPanel.setVisibility(over?View.VISIBLE:View.GONE);
@@ -391,9 +402,11 @@ public class MainActivity extends Activity {
     }
     private int screenTop(View v){int[] p=new int[2];v.getLocationOnScreen(p);return p[1];}
     private void finishDrag(MotionEvent e) {
+        Rect targets=new Rect();dragTargets.getGlobalVisibleRect(targets);
+        dropping=targets.contains((int)e.getRawX(),(int)e.getRawY());
         int index=dragging.getBindingAdapterPosition();
         if(index>=0 && dropping && e.getActionMasked()==MotionEvent.ACTION_UP) {
-            if(e.getRawX()<pageHost.getWidth()/2f){cards.remove(index);adapter.notifyItemRemoved(index);}
+            if(e.getRawX()<targets.centerX()){cards.remove(index);adapter.notifyItemRemoved(index);}
             else {
                 android.view.View anchor=list.getLayoutManager().findViewByPosition(index);
                 int offset=anchor==null?0:anchor.getTop()-list.getPaddingTop();
@@ -404,7 +417,8 @@ public class MainActivity extends Activity {
         dragging.card.setAlpha(1f);((ViewGroup)ghost.getParent()).removeView(ghost);
         if(dropPanel!=null)pageHost.removeView(dropPanel);
         dropPanel=null;ghost=null;dragging=null;dropping=false;
-        ((ViewGroup)addButton.getParent()).removeView(addButton);addButton.setX(0);addButton.setY(0);addButton.setTranslationZ(0);fabParent.addView(addButton,fabLayout);
+        ((ViewGroup)fabGhost.getParent()).removeView(fabGhost);fabGhost.setImageDrawable(null);fabGhost=null;
+        addButton.setVisibility(View.VISIBLE);
     }
 
     private void buildPlay(LinearLayout card, CardItem item) {

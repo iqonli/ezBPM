@@ -24,10 +24,10 @@ public class SamplePreviewPlayerTest {
             if(firstBlock==null)firstBlock=java.util.Arrays.copyOfRange(data,offset,offset+Math.min(size,8));
             int count=Math.min(size,maxWrite);written.addAndGet(count);return count;
         }
-        @Override public void prepare(int frames){written.set(0);started=false;stopped=false;released=false;firstBlock=null;}
         @Override public void play(){writtenBeforeStart=written.get()>0;started=true;}
         @Override public void stop(){stopped=true;allowComplete=true;}
         @Override public long playbackHeadFrames(){return started&&allowComplete?written.get()/2L:0L;}
+        @Override public int capacityFrames(){return 1_000_000;}
         @Override public void release(){released=true;}
     }
     private static final class FakeFactory implements SamplePreviewPlayer.TrackFactory {

@@ -13,11 +13,11 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class SamplePreviewPlayer {
     interface Track {
         boolean isInitialized();
-        void prepare(int frames);
         int write(short[] data, int offset, int size);
         void play();
         void stop();
         long playbackHeadFrames();
+        int capacityFrames();
         void release();
     }
 
@@ -46,7 +46,7 @@ public final class SamplePreviewPlayer {
     private final ErrorListener errorListener;
     private final Set<Session> sessions = ConcurrentHashMap.newKeySet();
     private final ArrayDeque<Track> idleTracks = new ArrayDeque<>();
-    private boolean released;
+    private boolean released, warming;
 
     public SamplePreviewPlayer() { this(new AndroidTrackFactory(), new AndroidPlaybackRuntime(), null, true); }
     public SamplePreviewPlayer(ErrorListener errorListener) {
@@ -77,11 +77,16 @@ public final class SamplePreviewPlayer {
         synchronized (lock) {
             if (released) return;
             session.track = idleTracks.pollFirst();
+            if (session.track != null && session.track.capacityFrames() < sample.frameCount()) {
+                safeRelease(session.track);
+                session.track = null;
+            }
             sessions.add(session);
             Thread worker = new Thread(() -> run(session, sample), "ezBPM-Preview");
             session.worker = worker;
             worker.start();
         }
+        prewarmTracks();
     }
 
     public void stop() {
@@ -109,23 +114,38 @@ public final class SamplePreviewPlayer {
     }
 
     private void prewarmTracks() {
+        synchronized (lock) {
+            if (released || warming || idleTracks.size() >= PREWARM_TRACKS) return;
+            warming = true;
+        }
         Thread warmup = new Thread(() -> {
-            for (int i = 0; i < PREWARM_TRACKS; i++) {
-                Track track = null;
-                try {
-                    track = trackFactory.create(MAX_BUFFER_BYTES);
-                    if (!track.isInitialized()) throw new IllegalStateException("AudioTrack initialization failed");
+            try {
+                while (true) {
                     synchronized (lock) {
-                        if (!released && idleTracks.size() < PREWARM_TRACKS) {
+                        if (released || idleTracks.size() >= PREWARM_TRACKS) break;
+                    }
+                    Track track = null;
+                    try {
+                        track = trackFactory.create(MAX_BUFFER_BYTES);
+                        if (!track.isInitialized() || track.capacityFrames() < PcmSample.MAX_FRAMES) {
+                            safeRelease(track);
+                            break;
+                        }
+                        synchronized (lock) {
+                            if (released || idleTracks.size() >= PREWARM_TRACKS) {
+                                safeRelease(track);
+                                break;
+                            }
                             idleTracks.addLast(track);
                             track = null;
                         }
+                    } catch (RuntimeException unavailable) {
+                        if (track != null) safeRelease(track);
+                        break;
                     }
-                } catch (RuntimeException ignored) {
-                    // A preview can still create a track on demand if prewarming is unavailable.
-                } finally {
-                    if (track != null) safeRelease(track);
                 }
+            } finally {
+                synchronized (lock) { warming = false; }
             }
         }, "ezBPM-PreviewWarmup");
         warmup.setDaemon(true);
@@ -137,12 +157,11 @@ public final class SamplePreviewPlayer {
         try {
             runtime.setAudioThreadPriority();
             if (session.cancelled) return;
-            if (track == null) track = trackFactory.create(MAX_BUFFER_BYTES);
+            if (track == null) track = trackFactory.create(sample.frameCount() * 4);
             session.track = track;
             if (session.cancelled) return;
             if (!track.isInitialized()) throw new IllegalStateException("AudioTrack initialization failed");
             short[] pcm = toStereo(sample);
-            track.prepare(sample.frameCount());
             writeAll(session, track, pcm);
             if (session.cancelled) return;
             track.play();
@@ -154,17 +173,11 @@ public final class SamplePreviewPlayer {
         } finally {
             if (track != null) {
                 try { track.stop(); } catch (RuntimeException ignored) {}
-                boolean recycled = false;
-                synchronized (lock) {
-                    if (!released && idleTracks.size() < PREWARM_TRACKS) {
-                        idleTracks.addLast(track);
-                        recycled = true;
-                    }
-                }
-                if (!recycled) safeRelease(track);
+                safeRelease(track);
             }
             session.track = null;
             sessions.remove(session);
+            prewarmTracks();
         }
     }
 
@@ -246,10 +259,7 @@ public final class SamplePreviewPlayer {
         private final AudioTrack track;
         AndroidTrack(AudioTrack track) { this.track = track; }
         @Override public boolean isInitialized() { return track.getState() == AudioTrack.STATE_INITIALIZED; }
-        @Override public void prepare(int frames) {
-            int reset = track.reloadStaticData();
-            if (reset < 0) throw new IllegalStateException("AudioTrack static buffer reset failed: " + reset);
-        }
+        @Override public int capacityFrames() { return track.getBufferCapacityInFrames(); }
         @Override public int write(short[] data, int offset, int size) {
             return track.write(data, offset, size, AudioTrack.WRITE_BLOCKING);
         }

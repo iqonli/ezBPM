@@ -359,7 +359,7 @@ public final class LoopFormatCodec {
             HashMap<String, Object> values = new HashMap<>();
             if (consume('}')) return values;
             while (true) {
-                String key = peek('"') || peek(39) ? readString() : readBareToken();
+                String key = peek('"') || peek((char) 39) ? readString() : readBareToken();
                 if (key.isEmpty()) fail("对象字段名无效");
                 skipWhitespace();
                 expect(':');

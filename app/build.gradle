@@ -14,6 +14,24 @@ android {
         versionName "1.0.0"
     }
 
+    signingConfigs {
+        release {
+            storeFile file(project.findProperty("ezbpmKeystore") ?: "$rootDir/debug.keystore")
+            storePassword project.findProperty("ezbpmStorePassword") ?: "temporary"
+            keyAlias project.findProperty("ezbpmKeyAlias") ?: "ezbpm"
+            keyPassword project.findProperty("ezbpmKeyPassword") ?: "temporary"
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig signingConfigs.release
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
+        }
+    }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17

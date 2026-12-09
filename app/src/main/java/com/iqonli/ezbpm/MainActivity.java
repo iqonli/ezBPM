@@ -30,7 +30,6 @@ import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
-import android.widget.Switch;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
@@ -168,9 +167,9 @@ public class MainActivity extends Activity {
         tapValue.setTypeface(Typeface.create("sans-serif-light", 0)); tapValue.setGravity(Gravity.CENTER);
         tapValue.setAutoSizeTextTypeUniformWithConfiguration(32, 88, 1, TypedValue.COMPLEX_UNIT_SP);
         center.addView(tapValue, lp(-1, compact() ? 80 : 116));
-        beatMarks = new BeatMarks(this); 
+        beatMarks = new BeatMarks(this);
         FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(-1, -1);
-        cp.setMargins(dp(24), 0, dp(24), dp(compact() ? 88 : 132)); tapSurface.addView(center, cp);
+        cp.setMargins(dp(24), 0, dp(24), dp(88)); tapSurface.addView(center, cp);
         tapSurface.setOnClickListener(v -> {
             taps++; beatMarks.invalidate();
             v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
@@ -179,15 +178,15 @@ public class MainActivity extends Activity {
         LinearLayout dock = column(); dock.setPadding(dp(12), dp(8), dp(12), dp(8));
         dock.setBackground(shape(WHITE, 4)); dock.setElevation(dp(4));
         LinearLayout first = row();
-        Switch mode = new Switch(this); mode.setText(swing ? "Swing" : "Normal"); mode.setChecked(swing);
+        Button mode = button(swing ? "Swing" : "Normal", false); swap(mode);
         first.addView(mode, lp(0, 48, 1));
         Button reset = textButton("Reset"); first.addView(reset, lp(80, 48)); dock.addView(first);
-        mode.setOnCheckedChangeListener((v,on) -> { swing = on; mode.setText(swing ? "Swing" : "Normal"); });
+        mode.setOnClickListener(v -> { swing = !swing; mode.setText(swing ? "Swing" : "Normal"); swap(mode); });
         reset.setOnClickListener(v -> { taps = 0; setTapResult(null); beatMarks.invalidate(); });
         LinearLayout scale = row();
         Button half = textButton("× 0.5"), twice = textButton("× 2");
-        if (true) { first.addView(half, lp(0, 48, 1)); first.addView(twice, lp(0, 48, 1)); }
-        else { scale.addView(half, lp(0, 48, 1)); scale.addView(twice, lp(0, 48, 1)); dock.addView(scale); }
+        first.removeView(mode);first.removeView(reset);
+        first.addView(half,lp(0,48,1));first.addView(twice,lp(0,48,1));first.addView(mode,lp(0,48,1.5f));first.addView(reset,lp(0,48,1));
         half.setOnClickListener(v -> { if (stableBpm != null) setTapResult(stableBpm * .5); });
         twice.setOnClickListener(v -> { if (stableBpm != null) setTapResult(stableBpm * 2); });
         FrameLayout.LayoutParams d = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
@@ -317,7 +316,7 @@ public class MainActivity extends Activity {
             watermark.setLetterSpacing(-.04f); watermark.setIncludeFontPadding(false);
             watermark.setGravity(Gravity.TOP | Gravity.START);
             watermark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            FrameLayout.LayoutParams wp = new FrameLayout.LayoutParams(-1, dp(82), Gravity.TOP);
+            FrameLayout.LayoutParams wp = new FrameLayout.LayoutParams(-1, dp(76), Gravity.TOP);
             wp.setMargins(dp(48), 0, dp(8), dp(3)); card.addView(watermark, wp);
 
             ImageButton drag = new ImageButton(MainActivity.this);
@@ -328,7 +327,7 @@ public class MainActivity extends Activity {
 
             LinearLayout content = column();
             FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(-1, -2);
-            cp.setMargins(dp(48), dp(8), dp(10), dp(8)); card.addView(content, cp);
+            cp.setMargins(dp(48), dp(64), dp(10), dp(8)); card.addView(content, cp);
             return new CardHolder(card, content, watermark, drag);
         }
         @Override public void onBindViewHolder(CardHolder h, int p) {
@@ -366,22 +365,25 @@ public class MainActivity extends Activity {
         });
     }
     private void moveDrag(MotionEvent e) {
-        ghost.setY(e.getRawY()-grabY);
+        ghost.setY(e.getRawY()-grabY); ghost.setX(e.getRawX()-dp(20));
         int[] pos=new int[2];renderButton.getLocationOnScreen(pos);
-        boolean over=e.getRawY()<pos[1]+renderButton.getHeight();
+        boolean over=dropping || (e.getRawY()>=screenTop(pageHost) && e.getRawY()<pos[1]+renderButton.getHeight());
         if(over && dropPanel==null) {
             dropPanel=row();
             for(int i=0;i<2;i++) {
                 android.widget.ImageView icon=new android.widget.ImageView(this);
                 icon.setImageResource(i==0?R.drawable.ic_delete:R.drawable.ic_copy);
                 icon.setImageTintList(ColorStateList.valueOf(WHITE));icon.setBackgroundColor(i==0?0xFFD32F2F:BLUE);
-                icon.setPadding(dp(36),dp(16),dp(36),dp(16));dropPanel.addView(icon,lp(0,112,1));
+                icon.setPadding(dp(36),dp(16),dp(36),dp(16));dropPanel.addView(icon,lp(0,-1,1));
             }
-            pageHost.addView(dropPanel,new FrameLayout.LayoutParams(-1,dp(112),Gravity.TOP));
+            pageHost.addView(dropPanel,new FrameLayout.LayoutParams(-1,-1,Gravity.TOP));
         }
         dropping=over;
         if(dropPanel!=null)dropPanel.setVisibility(over?View.VISIBLE:View.GONE);
         if(!over) {
+            float localY=e.getRawY()-screenTop(list);
+            if(localY<dp(48)) list.scrollBy(0,-dp(12));
+            else if(localY>list.getHeight()-dp(48)) list.scrollBy(0,dp(12));
             int from=dragging.getBindingAdapterPosition();
             View under=list.findChildViewUnder(list.getWidth()/2f,e.getRawY()-screenTop(list));
             if(under!=null){int to=list.getChildAdapterPosition(under);if(from>=0&&to>=0&&from!=to){CardItem c=cards.remove(from);cards.add(to,c);adapter.notifyItemMoved(from,to);}}
@@ -406,22 +408,28 @@ public class MainActivity extends Activity {
     }
 
     private void buildPlay(LinearLayout card, CardItem item) {
-        LinearLayout samplesRow = column();
-        ArrayList<Button> choices = new ArrayList<>(); ArrayList<View> marks = new ArrayList<>();
+        LinearLayout samplesRow=column(); ArrayList<Button> choices=new ArrayList<>();
         for(int y=0;y<2;y++) {
             LinearLayout line=row();
             for(int x=0;x<4;x++) {
                 final int n=y*4+x; Button b=button(""+(n+1),item.sample==n);
                 choices.add(b); line.addView(b,lp(0,48,1));
-                b.setOnClickListener(v->{if(!editable())return;item.sample=n;for(int i=0;i<choices.size();i++)choices.get(i).setTextColor(i==n?BLUE:MUTED);});
+                b.setOnClickListener(v->{
+                    if(!editable())return; item.sample=n;
+                    for(int i=0;i<choices.size();i++){
+                        Button choice=choices.get(i);boolean selected=i==n;
+                        choice.setTextColor(selected?WHITE:FG);
+                        choice.setBackgroundTintList(ColorStateList.valueOf(selected?ACCENT:0xFFEEEEEE));
+                    }
+                });
             }
             samplesRow.addView(line);
         }
         LinearLayout controls=row(); controls.addView(samplesRow,lp(0,-2,1));
-        Switch mode=new Switch(this); mode.setText(item.block?"BLOCK":"AWAIT"); mode.setChecked(item.block);
-        mode.setOnCheckedChangeListener((v,on)->{item.block=on;mode.setText(on?"BLOCK":"AWAIT");});
-        LinearLayout right=column(); right.setGravity(Gravity.BOTTOM); right.addView(mode,lp(-1,48));
-        controls.addView(right,lp(104,104)); card.addView(controls);
+        Button mode=textButton(item.block?"BLOCK":"AWAIT");swap(mode);
+        mode.setOnClickListener(v->{if(!editable())return;item.block=!item.block;mode.setText(item.block?"BLOCK":"AWAIT");swap(mode);});
+        LinearLayout right=column();right.setGravity(Gravity.BOTTOM);right.addView(mode,lp(-1,48));
+        controls.addView(right,lp(108,96));card.addView(controls);
     }
     private void updateSampleSelection(CardItem item, ArrayList<Button> choices, ArrayList<View> marks) {
         for (int i = 0; i < choices.size(); i++) {
@@ -436,9 +444,9 @@ public class MainActivity extends Activity {
     private void buildWait(LinearLayout card, CardItem item) {
         LinearLayout r = row(); r.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         EditText value = input(item.value, "速度或毫秒值"); value.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        r.addView(value, lp(0, 48, 1));
-        Switch unit = new Switch(this);unit.setText(item.unit);unit.setChecked(item.unit.equals("ms"));
-        r.addView(unit,lp(100,48));card.addView(r);
+        r.addView(value, lp(100, 48));
+        Button unit = textButton(item.unit); unit.setPadding(dp(8), 0, dp(4), 0); swap(unit);
+        r.addView(unit, lp(84, 48)); card.addView(r);
         LinearLayout fraction = row(); fraction.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         EditText numerator = input(item.numerator, "分子"), denominator = input(item.denominator, "分母");
         fraction.addView(numerator, lp(54, 44));
@@ -449,7 +457,10 @@ public class MainActivity extends Activity {
         watch(value, s -> { item.value = s; waitResult(item, result); });
         watch(numerator, s -> { item.numerator = s; waitResult(item, result); });
         watch(denominator, s -> { item.denominator = s; waitResult(item, result); });
-        unit.setOnCheckedChangeListener((v,on)->{item.unit=on?"ms":"BPM";unit.setText(item.unit);waitResult(item,result);});
+        unit.setOnClickListener(v -> {
+            if (!editable()) return;
+            item.unit = item.unit.equals("BPM") ? "ms" : "BPM"; unit.setText(item.unit); swap(unit); waitResult(item, result);
+        });
     }
 
     private void waitResult(CardItem item, TextView output) {
@@ -558,7 +569,11 @@ public class MainActivity extends Activity {
         if (imm != null) imm.hideSoftInputFromWindow(v.getWindowToken(), 0);
     }
     @Override public boolean dispatchTouchEvent(MotionEvent e) {
-        if(dragging!=null){if(e.getActionMasked()==MotionEvent.ACTION_MOVE)moveDrag(e);else if(e.getActionMasked()==MotionEvent.ACTION_UP||e.getActionMasked()==MotionEvent.ACTION_CANCEL)finishDrag(e);return true;}
+        if(dragging!=null){
+            if(e.getActionMasked()==MotionEvent.ACTION_MOVE) moveDrag(e);
+            else if(e.getActionMasked()==MotionEvent.ACTION_UP||e.getActionMasked()==MotionEvent.ACTION_CANCEL) finishDrag(e);
+            return true;
+        }
         if (e.getActionMasked() == MotionEvent.ACTION_DOWN && getCurrentFocus() instanceof EditText) {
             Rect r = new Rect(); getCurrentFocus().getGlobalVisibleRect(r);
             if (!r.contains((int) e.getRawX(), (int) e.getRawY())) clearInput();

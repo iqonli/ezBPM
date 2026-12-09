@@ -108,3 +108,11 @@
 ## 4. 验收结论记录
 
 实现完成后，逐项记录自动测试结果、构建记录、静态检查结果和未能在模拟器/真实设备验证的项目。不得把“编译成功”写成“音频行为已通过验收”。人工验收由用户按第 3 节执行。
+
+## 5. 2026-12-09 自查记录
+
+- **单元测试：通过。** GitHub Actions run #47（commit `e0f9f3d13e07784c23fd514dd3e2fbd093550bf5`）的 `testDebugUnitTest` 成功，覆盖 TAP、WAIT 调度、循环混音/回卷、8 个内置音色和 PCM 缓存。
+- **Release 构建：通过。** 同一 run 的 `assembleRelease`、R8、签名和 APK 上传成功。产物为 `ezBPM-47.apk`，185,500 bytes。SHA-256：`32de18227080354baff588f33b0b8213d89499946bd653a43f54e10c4df011c8`。
+- **UI 冻结检查：通过。** 对照基线 commit `e249e552e89f06d38d2b0631367d57c25da66b73`，未修改布局资源、颜色、drawable、主题；`buildScreen`、`renderPage`、`CardAdapter` 和拖动实现保持原样。TAP、鼓机、PLAY、WAIT 的 View 创建和布局参数保持不变，修改限于事件监听、状态同步和后台接线。
+- **模拟器冒烟：未确认。** 已增加独立 Android 模拟器工作流。首轮因 AVD profile 名称不匹配失败，修正后仍有运行中的任务；截至本记录尚未取得完成结果，因此不把 AudioTrack 实际启动、UIAutomator 操作或设备声音标记为通过。
+- **真实设备听音与文件导入：待用户验收。** 需要在实际 Android 设备上检查扬声器/耳机输出、WAV/MP3 导入、音色缓存重启恢复、循环接缝和热渲染切换。单元测试与 APK 编译不能替代这些检查。

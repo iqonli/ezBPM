@@ -150,8 +150,8 @@ public final class LoopAudioPlayer {
                         offset = 0;
                         resetOnResume = false;
                     }
+                    if (local.getPlayState() != AudioTrack.PLAYSTATE_PLAYING) local.play();
                 }
-                if (local.getPlayState() != AudioTrack.PLAYSTATE_PLAYING) local.play();
                 if (current == null || current.frameCount <= 0) {
                     throw new IllegalStateException("循环缓冲区无有效音频帧");
                 }

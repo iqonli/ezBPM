@@ -90,6 +90,8 @@ public class MainActivity extends Activity {
     private final AtomicInteger renderGeneration = new AtomicInteger();
     private Runnable hotRenderTask;
     private Runnable saveTask;
+    private boolean startPending;
+    private boolean hotRenderInFlight;
 
     private static class CardItem {
         long id;
@@ -769,7 +771,6 @@ public class MainActivity extends Activity {
                     failure = error.getMessage() == null ? "无法读取已保存音色" : error.getMessage();
                 }
                 final PcmSample loaded = decoded;
-                final String errorMessage = failure;
                 mainHandler.post(() -> {
                     if (isFinishing() || isDestroyed() || token != sampleLoadGeneration[index]) return;
                     if (loaded != null) {
@@ -893,9 +894,25 @@ public class MainActivity extends Activity {
     }
 
     private void scheduleHotRender() {
-        if (loopPlayer == null || !loopPlayer.isRunning() || backendExecutor == null) return;
+        if (loopPlayer == null || backendExecutor == null) return;
         if (hotRenderTask != null) mainHandler.removeCallbacks(hotRenderTask);
-        hotRenderTask = () -> renderLoopAsync(false);
+
+        if (startPending) {
+            // An edit made while the initial render is being built invalidates that snapshot.
+            renderGeneration.incrementAndGet();
+            hotRenderTask = () -> {
+                hotRenderTask = null;
+                renderLoopAsync(true);
+            };
+            mainHandler.postDelayed(hotRenderTask, 160);
+            return;
+        }
+        if (!loopPlayer.isRunning()) return;
+
+        hotRenderTask = () -> {
+            hotRenderTask = null;
+            renderLoopAsync(false);
+        };
         mainHandler.postDelayed(hotRenderTask, 160);
     }
 
@@ -907,16 +924,38 @@ public class MainActivity extends Activity {
             updatePlayback();
             return;
         }
-        if (loopPlayer.isPaused()) {
-            loopPlayer.resume();
-            playing = true;
-            updatePlayback();
+        if (startPending) {
+            if (hotRenderTask != null) mainHandler.removeCallbacks(hotRenderTask);
+            hotRenderTask = null;
+            renderGeneration.incrementAndGet();
+            startPending = false;
             return;
         }
+        if (loopPlayer.isPaused()) {
+            if (hotRenderTask != null || hotRenderInFlight) {
+                if (hotRenderTask != null) mainHandler.removeCallbacks(hotRenderTask);
+                hotRenderTask = null;
+                hotRenderInFlight = false;
+                renderLoopAsync(true);
+            } else {
+                loopPlayer.resume();
+                playing = true;
+                updatePlayback();
+            }
+            return;
+        }
+        if (hotRenderTask != null) mainHandler.removeCallbacks(hotRenderTask);
+        hotRenderTask = null;
         renderLoopAsync(true);
     }
 
     private void renderLoopAsync(boolean startWhenReady) {
+        if (startWhenReady) {
+            startPending = true;
+            hotRenderInFlight = false;
+        } else {
+            hotRenderInFlight = true;
+        }
         final int generation = renderGeneration.incrementAndGet();
         final ArrayList<DrumLoopRenderer.Card> plan = new ArrayList<>();
         for (CardItem item : cards) {
@@ -937,6 +976,8 @@ public class MainActivity extends Activity {
             final String errorMessage = failure;
             mainHandler.post(() -> {
                 if (isFinishing() || isDestroyed() || generation != renderGeneration.get()) return;
+                if (startWhenReady) startPending = false;
+                else hotRenderInFlight = false;
                 if (result == null) {
                     if (startWhenReady) {
                         playing = false;
@@ -969,6 +1010,8 @@ public class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         renderGeneration.incrementAndGet();
+        startPending = false;
+        hotRenderInFlight = false;
         if (mainHandler != null) {
             if (hotRenderTask != null) mainHandler.removeCallbacks(hotRenderTask);
             if (saveTask != null) mainHandler.removeCallbacks(saveTask);

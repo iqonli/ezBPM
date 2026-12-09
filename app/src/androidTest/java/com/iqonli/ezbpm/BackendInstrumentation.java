@@ -130,10 +130,23 @@ public final class BackendInstrumentation extends Instrumentation {
             await(()->!preview.isPlaying());
             await(()->uiBoolean(restored,"playing"));
             Button[] bankButtons=(Button[])field(restored,"sampleButtons");
-            await(()->{
-                int color=bankButtons[0].getBackgroundTintList().getDefaultColor();
-                return Color.red(color)<238;
-            });
+            AtomicReference<String> meterState=new AtomicReference<>("not sampled");
+            try {
+                await(()->{
+                    AtomicBoolean changed=new AtomicBoolean();
+                    runOnMainSync(()->{
+                        invoke(restored,"updatePlaybackVisuals");
+                        int color=bankButtons[0].getBackgroundTintList().getDefaultColor();
+                        float[] levels=(float[])field(restored,"sampleLevels");
+                        LoopPlaybackEngine.PlaybackPosition position=((LoopAudioPlayer)field(restored,"loopPlayer")).getPlaybackPosition();
+                        meterState.set("color="+Color.red(color)+", level0="+levels[0]+", position="+(position==null?"null":position.frame+"/"+position.loop.frameCount));
+                        changed.set(Color.red(color)<238);
+                    });
+                    return changed.get();
+                });
+            } catch (AssertionError error) {
+                throw new AssertionError("actual PCM meter did not darken sample 1: "+meterState.get(),error);
+            }
             runOnMainSync(()->{
                 int bg=bankButtons[0].getBackgroundTintList().getDefaultColor();
                 int expected=Color.rgb(255-Color.red(bg),255-Color.green(bg),255-Color.blue(bg));

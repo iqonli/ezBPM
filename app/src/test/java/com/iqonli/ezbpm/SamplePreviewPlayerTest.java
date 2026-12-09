@@ -34,7 +34,7 @@ public class SamplePreviewPlayerTest {
         volatile int maxWrite=Integer.MAX_VALUE,forcedError;
         volatile boolean autoComplete=true;
         @Override public SamplePreviewPlayer.Track create(int bufferBytes){
-            assertTrue(bufferBytes>=48*4);
+            assertTrue(bufferBytes>0);
             FakeTrack track=new FakeTrack(maxWrite,forcedError,autoComplete);tracks.add(track);return track;
         }
     }

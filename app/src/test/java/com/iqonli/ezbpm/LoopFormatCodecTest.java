@@ -31,9 +31,9 @@ public class LoopFormatCodecTest {
     }
 
     @Test public void twoConversionsNormalizeNonCanonicalJson() {
-        String source = "[ { \"TYPE\" : \"PLAY\", \"MODE\" : \"AWAIT\", \"SAMPLE\" : 1 }, "
-                + "{ \"TYPE\" : \"WAIT\", \"VALUE\" : 120.000, \"UNIT\" : \"BPM\", "
-                + "\"NUMERATOR\" : 2.0, \"DENOMINATOR\" : 4.00 } ]";
+        String source = "[ { TYPE : 'PLAY', MODE : 'AWAIT', SAMPLE : 1, }, "
+                + "{ TYPE : 'WAIT', VALUE : 120.000, UNIT : 'BPM', NUMERATOR : 2.0, "
+                + "DENOMINATOR : 4.00, }, ]";
         String text = LoopFormatCodec.convert(source);
         assertEquals("play,await,1\nwait,120,bpm,2,4", text);
 
@@ -61,6 +61,11 @@ public class LoopFormatCodecTest {
         assertInvalid("[{\"type\":\"wait\",\"value\":\"120\",\"unit\":\"bpm\",\"numerator\":1,\"denominator\":1}]");
         assertInvalid("[{\"type\":\"wait\",\"value\":120,\"unit\":\"bpm\",\"numerator\":1,\"denominator\":0}]");
         assertInvalid("[{\"type\":\"wait\",\"value\":1e9999,\"unit\":\"ms\",\"numerator\":1,\"denominator\":1}]");
+    }
+
+    @Test public void rejectsBrokenJsonStructureAfterLenientParsing() {
+        assertInvalid("[{type: play, mode: await, sample: 1]");
+        assertInvalid("[{type: play, mode: await, sample: 1}] trailing");
     }
 
     @Test public void jsonFieldNamesAndEnumValuesAreCaseInsensitive() {

@@ -310,7 +310,7 @@ public final class LoopFormatCodec {
         return new IllegalArgumentException("第 " + (index + 1) + " 行：" + message);
     }
 
-    /** Minimal strict JSON parser for the loop schema; independent of Android framework stubs. */
+    /** Tolerant parser for pasted drafts; serialized output is always canonical JSON. */
     private static final class JsonParser {
         private final String source;
         private int position;
@@ -333,13 +333,9 @@ public final class LoopFormatCodec {
             char c = source.charAt(position);
             if (c == '[') return readArray();
             if (c == '{') return readObject();
-            if (c == '"') return readString();
+            if (c == '"' || c == 39) return readString();
             if (c == '-' || isDigit(c)) return readNumber();
-            if (c == 't') return readLiteral("true", Boolean.TRUE);
-            if (c == 'f') return readLiteral("false", Boolean.FALSE);
-            if (c == 'n') return readLiteral("null", null);
-            fail("无法识别的值");
-            return null;
+            return readBareValue();
         }
 
         private List<Object> readArray() {
@@ -353,7 +349,7 @@ public final class LoopFormatCodec {
                 if (consume(']')) return values;
                 expect(',');
                 skipWhitespace();
-                if (peek(']')) fail("数组末尾不能有逗号");
+                if (consume(']')) return values;
             }
         }
 
@@ -363,8 +359,8 @@ public final class LoopFormatCodec {
             HashMap<String, Object> values = new HashMap<>();
             if (consume('}')) return values;
             while (true) {
-                if (!peek('"')) fail("对象字段名必须使用双引号");
-                String key = readString();
+                String key = peek('"') || peek(39) ? readString() : readBareToken();
+                if (key.isEmpty()) fail("对象字段名无效");
                 skipWhitespace();
                 expect(':');
                 Object value = readValue();
@@ -374,16 +370,16 @@ public final class LoopFormatCodec {
                 if (consume('}')) return values;
                 expect(',');
                 skipWhitespace();
-                if (peek('}')) fail("对象末尾不能有逗号");
+                if (consume('}')) return values;
             }
         }
 
         private String readString() {
-            expect('"');
+            char quote = source.charAt(position++);
             StringBuilder value = new StringBuilder();
             while (position < source.length()) {
                 char c = source.charAt(position++);
-                if (c == '"') return value.toString();
+                if (c == quote) return value.toString();
                 if (c < 0x20) fail("字符串包含未转义控制字符");
                 if (c != '\\') {
                     value.append(c);
@@ -393,6 +389,7 @@ public final class LoopFormatCodec {
                 char escaped = source.charAt(position++);
                 switch (escaped) {
                     case '"': value.append('"'); break;
+                    case 39: value.append((char) 39); break;
                     case '\\': value.append('\\'); break;
                     case '/': value.append('/'); break;
                     case 'b': value.append('\b'); break;
@@ -415,6 +412,25 @@ public final class LoopFormatCodec {
             }
             fail("字符串未闭合");
             return "";
+        }
+
+        private Object readBareValue() {
+            String token = readBareToken();
+            if (token.isEmpty()) fail("无法识别的值");
+            if ("true".equals(token)) return Boolean.TRUE;
+            if ("false".equals(token)) return Boolean.FALSE;
+            if ("null".equals(token)) return null;
+            return token;
+        }
+
+        private String readBareToken() {
+            int start = position;
+            while (position < source.length()) {
+                char c = source.charAt(position);
+                if (Character.isWhitespace(c) || c == ',' || c == ']' || c == '}' || c == ':') break;
+                position++;
+            }
+            return source.substring(start, position);
         }
 
         private BigDecimal readNumber() {
@@ -454,10 +470,23 @@ public final class LoopFormatCodec {
         }
 
         private void skipWhitespace() {
-            while (position < source.length()) {
-                char c = source.charAt(position);
-                if (c == ' ' || c == '\t' || c == '\n' || c == '\r') position++;
-                else break;
+            while (true) {
+                while (position < source.length()) {
+                    char c = source.charAt(position);
+                    if (c == ' ' || c == '\t' || c == '\n' || c == '\r') position++;
+                    else break;
+                }
+                if (source.startsWith("//", position) || (position < source.length() && source.charAt(position) == '#')) {
+                    while (position < source.length() && source.charAt(position) != '\n' && source.charAt(position) != '\r') position++;
+                    continue;
+                }
+                if (source.startsWith("/*", position)) {
+                    int end = source.indexOf("*/", position + 2);
+                    if (end < 0) fail("注释未闭合");
+                    position = end + 2;
+                    continue;
+                }
+                return;
             }
         }
 

@@ -1,25 +1,30 @@
 # ezBPM
 
-A lightweight Android BPM tap-tempo and drum-machine UI prototype.
+Native Android tap-tempo and step-based drum-machine prototype.
 
-## Current scope
+## UI implementation
 
-- Native Android Java UI; no Compose and no third-party UI dependencies.
-- Material-style light appearance based on the ezCD color palette.
-- Tap-tempo screen with a single large TAP display.
-- The TAP display is designed to become a BPM value when the measurement is stable, and return to TAP when the value becomes unstable.
-- Half/double tempo controls, N/SW algorithm selector, and reset control.
-- Drum-machine UI cards for PLAY and WAIT, including sample selection, AWAIT/BLOCK mode, ratio fields, and BPM/ms selection.
+- Android framework Views only; no Compose, AndroidX, Material Components, or third-party UI dependencies.
+- Uses the same native `Theme.Material.Light` approach as ezCD.
+- Native Material tab cells with full-width selected indicators and native ripple feedback.
+- Tap surface fills the page; controls float over its lower edge.
+- BPM readout uses grayscale only.
+- Drum cards are PLAY and WAIT.
+- PLAY mode and WAIT unit are single state buttons with a swap icon.
+- WAIT value, numerator, and denominator accept decimal values. The calculated duration updates live.
+- The card header supports vertical drag sorting and horizontal swipe-to-delete, with native View property animations.
+- The add action is a floating plus button at the lower-right corner.
+- Tapping outside an EditText clears focus and hides the keyboard.
 
-## Not implemented yet
+## Not implemented
 
-The tap-tempo measurement algorithm, audio playback, scheduling, drag reordering, and persistence are intentionally left as integration points. The public UI callback `setTapResult(Double bpm)` updates the TAP display: pass a valid BPM to show the number, or null to restore TAP.
+Tap interval estimation, audio decoding/playback, loop rendering, sample persistence, and playback scheduling are not connected yet.
 
 ## Build
 
-Open the project in Android Studio with JDK 17 and Android SDK 36. The project uses Gradle 8.13 and Android Gradle Plugin 8.13.0.
-
-- Minimum Android version: Android 8.1 (API 27)
+- Application ID: `com.iqonli.ezbpm`
+- Minimum Android version: API 27
 - Compile SDK: 36
 - Target SDK: 34
-- Application ID: `com.iqonli.ezbpm`
+- JDK 17
+- Gradle 8.13

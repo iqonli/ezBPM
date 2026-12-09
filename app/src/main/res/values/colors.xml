@@ -1,13 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="background">#FFFAFAFA</color>
-    <color name="surface">#FFFFFFFF</color>
-    <color name="surface_secondary">#FFF5F5F5</color>
-    <color name="foreground">#FF212121</color>
-    <color name="secondary_text">#FF757575</color>
-    <color name="accent">#FF2196F3</color>
-    <color name="accent_text">#FF1976D2</color>
-    <color name="accent_soft">#FFE3F2FD</color>
-    <color name="outline">#FFDDDDDD</color>
-    <color name="bpm_text">#FF424242</color>
+    <color name="background">#F4F7FB</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="surface_secondary">#EAF0F6</color>
+    <color name="foreground">#0C1830</color>
+    <color name="secondary_text">#607089</color>
+    <color name="accent">#2196F3</color>
+    <color name="accent_text">#1976D2</color>
+    <color name="accent_soft">#E3F2FD</color>
+    <color name="on_accent">#031331</color>
+    <color name="outline">#D8E1EC</color>
+    <color name="danger">#B83F4B</color>
+    <color name="danger_surface">#FBE8EA</color>
+    <color name="bpm_gray">#424242</color>
 </resources>

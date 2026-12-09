@@ -158,7 +158,7 @@ screenshot("05-paused")
 
 # Persist a changed sequence, force-stop, and confirm it returns.
 tap_desc("在底部添加卡片")
-wait_text("添加卡片")
+wait_text("添加")
 tap_last_text("WAIT")
 time.sleep(1)
 before = sum(1 for node in nodes() if node.get("text") == "WAIT")

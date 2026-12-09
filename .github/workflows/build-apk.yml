@@ -1,0 +1,83 @@
+name: Build ezBPM APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build signed APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-36 build-tools;36.0.0"
+
+      - name: Set up Gradle 8.13
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.13"
+
+      - name: Generate temporary signing key
+        shell: bash
+        run: |
+          set -euo pipefail
+          KS_PATH="$RUNNER_TEMP/ezbpm-temporary.jks"
+          KS_PASS="$(openssl rand -hex 24)"
+          KEY_PASS="$(openssl rand -hex 24)"
+          echo "EZBPM_KEYSTORE=$KS_PATH" >> "$GITHUB_ENV"
+          echo "EZBPM_STORE_PASSWORD=$KS_PASS" >> "$GITHUB_ENV"
+          echo "EZBPM_KEY_PASSWORD=$KEY_PASS" >> "$GITHUB_ENV"
+          keytool -genkeypair -v \
+            -keystore "$KS_PATH" \
+            -storetype JKS \
+            -storepass "$KS_PASS" \
+            -keypass "$KEY_PASS" \
+            -alias ezbpm-temporary \
+            -keyalg RSA -keysize 2048 -validity 3650 \
+            -dname "CN=ezBPM Temporary Build, OU=IQ Online Studio, O=IQ Online Studio, C=US"
+
+      - name: Build optimized release APK
+        run: |
+          gradle --no-daemon --stacktrace clean assembleRelease \
+            -PezbpmKeystore="$EZBPM_KEYSTORE" \
+            -PezbpmStorePassword="$EZBPM_STORE_PASSWORD" \
+            -PezbpmKeyAlias="ezbpm-temporary" \
+            -PezbpmKeyPassword="$EZBPM_KEY_PASSWORD"
+
+      - name: Rename APK
+        run: cp app/build/outputs/apk/release/app-release.apk "ezBPM-${GITHUB_RUN_NUMBER}.apk"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ezBPM-apk
+          path: "ezBPM-${{ github.run_number }}.apk"
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish temporary build release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: "build-${{ github.run_number }}"
+          name: "ezBPM build #${{ github.run_number }}"
+          prerelease: true
+          draft: false
+          generate_release_notes: false
+          files: "ezBPM-${{ github.run_number }}.apk"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

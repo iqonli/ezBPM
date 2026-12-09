@@ -47,8 +47,9 @@ jobs:
           emulator-boot-timeout: 300000
           script: |
             gradle --no-daemon assembleDebug
-            adb install -r app/build/outputs/apk/debug/app-debug.apk
-            python3 tools/ui-smoke.py
+            timeout 60s adb wait-for-device
+            timeout 120s adb install -r app/build/outputs/apk/debug/app-debug.apk
+            timeout 300s python3 tools/ui-smoke.py
 
       - name: Upload emulator evidence
         if: always()

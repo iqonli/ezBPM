@@ -328,6 +328,9 @@ public class MainActivity extends Activity {
     private int direction, hoverAction;
     private boolean returning;
     private FrameLayout overlay;
+    private long lastDragFrame;
+    private float scrollRemainder;
+    private final int[] screenPosition = new int[2];
 
     private void installDrag(CardHolder holder) {
         holder.drag.setOnTouchListener((v, e) -> {
@@ -362,21 +365,25 @@ public class MainActivity extends Activity {
         ghost=snapshot(holder.card,dp(24)); holder.card.setAlpha(0);
         fabGhost=snapshot(addButton,dp(40)); addButton.setVisibility(View.INVISIBLE);
         holder.drag.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-        direction=0; hoverAction=0; list.postOnAnimation(dragFrame);
+        direction=0; hoverAction=0; lastDragFrame=android.os.SystemClock.uptimeMillis();scrollRemainder=0;list.postOnAnimation(dragFrame);
     }
     private final Runnable dragFrame = new Runnable() {
         @Override public void run() {
             if(draggedId==NO_CARD || returning || ghost==null) return;
+            long now=android.os.SystemClock.uptimeMillis();
+            float elapsed=Math.min(0.05f,(now-lastDragFrame)/1000f);lastDragFrame=now;
             overlay.getLocationOnScreen(overlayOrigin);
             ghost.setX(pointerX-grabX-overlayOrigin[0]); ghost.setY(pointerY-grabY-overlayOrigin[1]);
-            dragTargets.getGlobalVisibleRect(targetBounds); list.getGlobalVisibleRect(listBounds);
+            screenBounds(dragTargets,targetBounds); screenBounds(list,listBounds);
             int action=targetBounds.contains((int)pointerX,(int)pointerY) ? (pointerX<targetBounds.centerX()?1:2) : 0;
             updateDropPanel(action);
             if(action==0 && pointerX>=listBounds.left && pointerX<=listBounds.right) {
                 float edge=dp(64), speed=0;
                 if(pointerY<listBounds.top+edge) speed=-Math.min(1,(listBounds.top+edge-pointerY)/edge);
                 else if(pointerY>listBounds.bottom-edge) speed=Math.min(1,(pointerY-listBounds.bottom+edge)/edge);
-                int scroll=Math.round(speed*dp(14));
+                if(speed==0)scrollRemainder=0;
+                else scrollRemainder+=speed*dp(420)*elapsed;
+                int scroll=(int)scrollRemainder;scrollRemainder-=scroll;
                 if(scroll!=0) {list.scrollBy(0,scroll);direction=scroll<0?-1:1;}
                 reorderAtMidpoint();
             }
@@ -389,17 +396,24 @@ public class MainActivity extends Activity {
             holder.itemView.setAlpha(holder.getItemId()==draggedId?0f:(editable()?1f:.55f));
         }
     }
+    private void screenBounds(View view,Rect bounds) {
+        view.getLocationOnScreen(screenPosition);
+        bounds.set(screenPosition[0],screenPosition[1],screenPosition[0]+view.getWidth(),screenPosition[1]+view.getHeight());
+    }
     private void reorderAtMidpoint() {
         if(direction==0 || list.isComputingLayout() || list.hasPendingAdapterUpdates()) return;
-        int from=draggedPosition(), to=from+direction;
-        if(from<0 || to<0 || to>=cards.size()) return;
-        View neighbour=list.getLayoutManager().findViewByPosition(to);
-        if(neighbour==null) return;
+        int from=draggedPosition(), target=from;
+        if(from<0)return;
         float centre=pointerY-grabY-listBounds.top+ghost.getHeight()/2f;
-        float threshold=(neighbour.getTop()+neighbour.getBottom())/2f;
-        if((direction>0 && centre>threshold+dp(4)) || (direction<0 && centre<threshold-dp(4))) {
-            CardItem item=cards.remove(from);cards.add(to,item);adapter.notifyItemMoved(from,to);
+        // Compute one insertion position per frame, even when the finger skips several cards.
+        for(int next=from+direction;next>=0&&next<cards.size();next+=direction) {
+            View neighbour=list.getLayoutManager().findViewByPosition(next);
+            if(neighbour==null)break;
+            float middle=(neighbour.getTop()+neighbour.getBottom())/2f;
+            if(direction>0?centre>middle+dp(8):centre<middle-dp(8))target=next;
+            else break;
         }
+        if(target!=from){CardItem item=cards.remove(from);cards.add(target,item);adapter.notifyItemMoved(from,target);}
     }
     private void updateDropPanel(int action) {
         if(action!=0 && dropPanel==null) {
@@ -425,7 +439,7 @@ public class MainActivity extends Activity {
     }
     private void finishDrag(boolean cancelled) {
         list.removeCallbacks(dragFrame); returning=true;
-        dragTargets.getGlobalVisibleRect(targetBounds);
+        screenBounds(dragTargets,targetBounds);
         final int action=cancelled?0:(targetBounds.contains((int)pointerX,(int)pointerY)?(pointerX<targetBounds.centerX()?1:2):0);
         if(dropPanel!=null) dropPanel.setVisibility(View.GONE);
         int index=draggedPosition();
@@ -638,6 +652,10 @@ public class MainActivity extends Activity {
                     beginDrag();
                 }
                 if(Math.abs(delta)>1) direction=delta>0?1:-1;
+                if(ghost!=null){
+                    overlay.getLocationOnScreen(overlayOrigin);
+                    ghost.setX(pointerX-grabX-overlayOrigin[0]);ghost.setY(pointerY-grabY-overlayOrigin[1]);
+                }
                 return true;
             }
             if(action==MotionEvent.ACTION_UP) {

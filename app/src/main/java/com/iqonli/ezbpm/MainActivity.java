@@ -400,6 +400,10 @@ public class MainActivity extends Activity {
         LinearLayout unitGroup = segmentGroup();
         TextView bpm = compactOption("BPM", item.waitUnit.equals("BPM"));
         TextView ms = compactOption("ms", item.waitUnit.equals("ms"));
+        TextView calculated = text("= — ms", 14, SECONDARY, Typeface.NORMAL);
+        calculated.setGravity(Gravity.CENTER_VERTICAL | Gravity.RIGHT);
+        calculated.setSingleLine(true);
+        calculated.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         unitGroup.addView(bpm, new LinearLayout.LayoutParams(0, dp(40), 1));
         unitGroup.addView(ms, new LinearLayout.LayoutParams(0, dp(40), 1));
         bpm.setOnClickListener(v -> {
@@ -422,10 +426,6 @@ public class MainActivity extends Activity {
         valueParams.leftMargin = dp(8);
         inputRow.addView(baseValue, valueParams);
 
-        TextView calculated = text("= — ms", 14, SECONDARY, Typeface.NORMAL);
-        calculated.setGravity(Gravity.CENTER_VERTICAL | Gravity.RIGHT);
-        calculated.setSingleLine(true);
-        calculated.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         LinearLayout.LayoutParams resultParams = new LinearLayout.LayoutParams(0, dp(46), 1);
         resultParams.leftMargin = dp(6);
         inputRow.addView(calculated, resultParams);

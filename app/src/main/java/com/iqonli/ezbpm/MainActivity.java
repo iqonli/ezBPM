@@ -163,7 +163,11 @@ public class MainActivity extends Activity {
         sampleExecutor = Executors.newSingleThreadExecutor(r -> new Thread(r,"ezBPM-SampleIO"));
         meterExecutor = Executors.newSingleThreadExecutor(r -> new Thread(r,"ezBPM-Meter"));
         pcmSamples = BuiltInSamples.createBank();
-        previewPlayer = new SamplePreviewPlayer();
+        previewPlayer = new SamplePreviewPlayer(message -> mainHandler.post(() -> {
+            if (!isFinishing() && !isDestroyed()) {
+                Toast.makeText(this, "试听失败：" + message, Toast.LENGTH_LONG).show();
+            }
+        }));
         tempoEngine = new TapTempoEngine();
         loopPlayer = new LoopAudioPlayer(message -> mainHandler.post(() -> {
             if (isFinishing() || isDestroyed()) return;

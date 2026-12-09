@@ -1,67 +1,59 @@
 package com.iqonli.ezbpm;
 
 import org.junit.Test;
-
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
-
 import static org.junit.Assert.*;
 
 public class SamplePreviewPlayerTest {
-    private static final class FakeTrack implements SamplePreviewPlayer.Track {
-        final boolean staticMode;
-        final int maxWrite;
+    private static class FakeTrack implements SamplePreviewPlayer.Track {
         final AtomicInteger written = new AtomicInteger();
-        final AtomicBoolean started = new AtomicBoolean();
-        final AtomicBoolean stopped = new AtomicBoolean();
-        final CountDownLatch finished = new CountDownLatch(1);
-
-        FakeTrack(boolean staticMode, int maxWrite) {
-            this.staticMode = staticMode;
-            this.maxWrite = maxWrite;
-        }
-
+        volatile boolean started;
+        volatile boolean stopped;
+        volatile boolean released;
+        final int maxWrite;
+        final int forcedError;
+        FakeTrack(int maxWrite) { this(maxWrite, 0); }
+        FakeTrack(int maxWrite, int forcedError) { this.maxWrite = maxWrite; this.forcedError = forcedError; }
         @Override public boolean isInitialized() { return true; }
         @Override public int write(short[] data, int offset, int size) {
-            if (stopped.get()) return -1;
+            if (stopped) return -6;
+            if (forcedError < 0) return forcedError;
             int count = Math.min(size, maxWrite);
             written.addAndGet(count);
             return count;
         }
-        @Override public void play() { started.set(true); }
-        @Override public void stop() { stopped.set(true); finished.countDown(); }
-        @Override public long playbackHeadFrames() {
-            return finished.getCount() == 0 ? written.get() / 2L : 0L;
-        }
-        @Override public void release() { finished.countDown(); }
-        void finish() { finished.countDown(); }
+        @Override public void play() { started = true; }
+        @Override public void stop() { stopped = true; }
+        @Override public long playbackHeadFrames() { return started ? written.get() / 2L : 0L; }
+        @Override public void release() { released = true; }
     }
 
     private static final class FakeFactory implements SamplePreviewPlayer.TrackFactory {
         final List<FakeTrack> tracks = new CopyOnWriteArrayList<>();
         volatile int maxWrite = Integer.MAX_VALUE;
-        @Override public SamplePreviewPlayer.Track create(boolean staticMode, int bufferBytes) {
-            FakeTrack track = new FakeTrack(staticMode, maxWrite);
+        volatile int forcedError;
+        @Override public SamplePreviewPlayer.Track create(int bufferBytes) {
+            assertTrue(bufferBytes >= PcmSample.SAMPLE_RATE * 4 / 10);
+            FakeTrack track = new FakeTrack(maxWrite, forcedError);
             tracks.add(track);
             return track;
         }
     }
 
     private static final class FakeRuntime implements SamplePreviewPlayer.PlaybackRuntime {
-        @Override public void setAudioThreadPriority() { }
+        @Override public void setAudioThreadPriority() {}
         @Override public long elapsedRealtime() { return System.nanoTime() / 1_000_000L; }
-        @Override public void sleep(long milliseconds) throws InterruptedException {
-            Thread.sleep(milliseconds);
-        }
+        @Override public void sleep(long milliseconds) throws InterruptedException { Thread.sleep(milliseconds); }
     }
 
     private static PcmSample sample(int frames) {
-        return new PcmSample(new float[frames], "test");
+        float[] pcm = new float[frames];
+        for (int i = 0; i < frames; i++) pcm[i] = (float) Math.sin(i * 0.1);
+        return new PcmSample(pcm, "test");
     }
 
     private static void await(BooleanSupplier condition) throws Exception {
@@ -70,100 +62,63 @@ public class SamplePreviewPlayerTest {
         assertTrue("condition timed out", condition.getAsBoolean());
     }
 
-    @Test public void rapidShortAuditionsRunOnIndependentOverlappingTracks() throws Exception {
-        FakeFactory factory = new FakeFactory();
-        SamplePreviewPlayer player = new SamplePreviewPlayer(factory, new FakeRuntime());
-        try {
-            player.play(sample(48));
-            player.play(sample(48));
-            await(() -> factory.tracks.size() == 2
-                    && factory.tracks.get(0).started.get()
-                    && factory.tracks.get(1).started.get());
-            assertNotSame(factory.tracks.get(0), factory.tracks.get(1));
-            assertTrue(factory.tracks.get(0).staticMode);
-            assertTrue(factory.tracks.get(1).staticMode);
-            assertFalse(factory.tracks.get(0).stopped.get());
-            assertFalse(factory.tracks.get(1).stopped.get());
-            factory.tracks.forEach(FakeTrack::finish);
-            await(() -> !player.isPlaying());
-        } finally {
-            player.release();
-        }
-    }
-
-    @Test public void oneMillisecondAndFiftyMillisecondSamplesUseStaticMode() throws Exception {
-        FakeFactory factory = new FakeFactory();
-        SamplePreviewPlayer player = new SamplePreviewPlayer(factory, new FakeRuntime());
-        try {
-            player.play(sample(48));
-            await(() -> factory.tracks.size() == 1 && factory.tracks.get(0).started.get());
-            assertTrue(factory.tracks.get(0).staticMode);
-            factory.tracks.get(0).finish();
-            await(() -> !player.isPlaying());
-
-            player.play(sample(2400));
-            await(() -> factory.tracks.size() == 2 && factory.tracks.get(1).started.get());
-            assertTrue(factory.tracks.get(1).staticMode);
-            factory.tracks.get(1).finish();
-            await(() -> !player.isPlaying());
-        } finally {
-            player.release();
-        }
-    }
-
-    @Test public void samplesLongerThanOneSecondUseStreamingMode() throws Exception {
-        FakeFactory factory = new FakeFactory();
-        SamplePreviewPlayer player = new SamplePreviewPlayer(factory, new FakeRuntime());
-        try {
-            player.play(sample(PcmSample.SAMPLE_RATE + 1));
-            await(() -> factory.tracks.size() == 1 && factory.tracks.get(0).started.get());
-            assertFalse(factory.tracks.get(0).staticMode);
-            factory.tracks.get(0).finish();
-            await(() -> !player.isPlaying());
-        } finally {
-            player.release();
-        }
-    }
-
-    @Test public void staticPartialWritesAreCompletedWithoutDroppingFrames() throws Exception {
+    @Test public void shortSamplesUseStreamingAudioTrackAndWriteEveryFrame() throws Exception {
         FakeFactory factory = new FakeFactory();
         factory.maxWrite = 17;
         SamplePreviewPlayer player = new SamplePreviewPlayer(factory, new FakeRuntime());
         try {
-            player.play(sample(50));
-            await(() -> factory.tracks.size() == 1 && factory.tracks.get(0).started.get());
-            assertEquals(100, factory.tracks.get(0).written.get());
-            factory.tracks.get(0).finish();
-            await(() -> !player.isPlaying());
+            player.play(sample(48));
+            await(() -> factory.tracks.size() == 1 && factory.tracks.get(0).released);
+            FakeTrack track = factory.tracks.get(0);
+            assertTrue(track.started);
+            assertEquals(96, track.written.get());
+            assertTrue(track.released);
         } finally {
             player.release();
         }
     }
 
-    @Test public void stopCancelsEveryConcurrentAudition() throws Exception {
+    @Test public void newAuditionStopsThePreviousOne() throws Exception {
         FakeFactory factory = new FakeFactory();
         SamplePreviewPlayer player = new SamplePreviewPlayer(factory, new FakeRuntime());
         try {
-            player.play(sample(4800));
-            player.play(sample(4800));
-            await(() -> factory.tracks.size() == 2
-                    && factory.tracks.get(0).started.get()
-                    && factory.tracks.get(1).started.get());
-            player.stop();
-            await(() -> !player.isPlaying());
-            assertTrue(factory.tracks.get(0).stopped.get());
-            assertTrue(factory.tracks.get(1).stopped.get());
+            player.play(sample(PcmSample.SAMPLE_RATE * 2));
+            await(() -> factory.tracks.size() == 1 && factory.tracks.get(0).started);
+            player.play(sample(64));
+            await(() -> factory.tracks.size() == 2 && factory.tracks.get(1).released);
+            assertTrue(factory.tracks.get(0).stopped);
+            assertTrue(factory.tracks.get(0).released);
+            assertEquals(128, factory.tracks.get(1).written.get());
         } finally {
             player.release();
         }
     }
 
-    @Test public void releaseRejectsNewAuditions() throws Exception {
+    @Test public void stopCancelsCurrentAuditionAndReleaseRejectsNewOnes() throws Exception {
         FakeFactory factory = new FakeFactory();
         SamplePreviewPlayer player = new SamplePreviewPlayer(factory, new FakeRuntime());
+        player.play(sample(PcmSample.SAMPLE_RATE * 2));
+        await(() -> factory.tracks.size() == 1 && factory.tracks.get(0).started);
+        player.stop();
+        await(() -> factory.tracks.get(0).released);
+        assertTrue(factory.tracks.get(0).stopped);
         player.release();
         player.play(sample(48));
         Thread.sleep(20L);
-        assertTrue(factory.tracks.isEmpty());
+        assertEquals(1, factory.tracks.size());
+    }
+
+    @Test public void audioTrackWriteErrorsAreReported() throws Exception {
+        FakeFactory factory = new FakeFactory();
+        factory.forcedError = -6;
+        java.util.concurrent.atomic.AtomicReference<String> error = new java.util.concurrent.atomic.AtomicReference<>();
+        SamplePreviewPlayer player = new SamplePreviewPlayer(factory, new FakeRuntime(), error::set);
+        try {
+            player.play(sample(48));
+            await(() -> error.get() != null);
+            assertTrue(error.get().contains("-6"));
+        } finally {
+            player.release();
+        }
     }
 }

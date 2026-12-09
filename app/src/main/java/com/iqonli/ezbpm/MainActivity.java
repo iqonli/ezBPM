@@ -302,7 +302,7 @@ public class MainActivity extends Activity {
 
             LinearLayout content = column();
             FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(-1, -2);
-            cp.setMargins(dp(48), dp(64), dp(10), dp(8)); card.addView(content, cp);
+            cp.setMargins(dp(48), dp(8), dp(10), dp(8)); card.addView(content, cp);
             return new CardHolder(card, content, watermark, drag);
         }
         @Override public void onBindViewHolder(CardHolder h, int p) {
@@ -323,6 +323,9 @@ public class MainActivity extends Activity {
     private LinearLayout dropPanel;
     private float pointerX,pointerY;
     private int releaseAction,hoverAction;
+    private android.animation.ObjectAnimator scaleAnimation,opacityAnimation;
+    private android.animation.ValueAnimator tintAnimation;
+    private int ghostTint=WHITE;
     private final Rect targetBounds=new Rect();
     private final int[] screenPosition=new int[2],overlayOrigin=new int[2];
     private FrameLayout overlay;
@@ -344,7 +347,9 @@ public class MainActivity extends Activity {
                 if(h!=null&&state==ItemTouchHelper.ACTION_STATE_DRAG) {
                     clearInput();draggedId=h.getItemId();releaseAction=0;
                     overlay=(FrameLayout)getWindow().getDecorView();overlay.getLocationOnScreen(overlayOrigin);
-                    ghost=snapshot(h.itemView,dp(24));fabGhost=snapshot(addButton,dp(40));
+                    ghost=snapshot(h.itemView,dp(24));
+                    ghost.setPivotX(pointerX-screenPosition[0]);ghost.setPivotY(pointerY-screenPosition[1]);
+                    fabGhost=snapshot(addButton,dp(40));
                     addButton.setVisibility(View.INVISIBLE);h.itemView.setAlpha(0);
                     h.itemView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
                 }
@@ -404,6 +409,21 @@ public class MainActivity extends Activity {
             params.leftMargin=targetBounds.left-screenPosition[0];params.topMargin=targetBounds.top-screenPosition[1];pageHost.addView(dropPanel,params);
         }
         if(dropPanel!=null)dropPanel.setVisibility(action==0?View.GONE:View.VISIBLE);
+        if(action!=hoverAction&&ghost!=null) {
+            if(scaleAnimation!=null)scaleAnimation.cancel();
+            if(opacityAnimation!=null)opacityAnimation.cancel();
+            if(tintAnimation!=null)tintAnimation.cancel();
+            float scale=action==0?1f:.5f;
+            scaleAnimation=android.animation.ObjectAnimator.ofPropertyValuesHolder(ghost,
+                android.animation.PropertyValuesHolder.ofFloat("scaleX",ghost.getScaleX(),scale),
+                android.animation.PropertyValuesHolder.ofFloat("scaleY",ghost.getScaleY(),scale));
+            scaleAnimation.setDuration(120);scaleAnimation.setInterpolator(new android.view.animation.DecelerateInterpolator());scaleAnimation.start();
+            opacityAnimation=android.animation.ObjectAnimator.ofFloat(ghost,"alpha",ghost.getAlpha(),action==0?1f:.6f);
+            opacityAnimation.setDuration(220);opacityAnimation.start();
+            int target=action==1?0xFFD32F2F:action==2?BLUE:WHITE;
+            tintAnimation=android.animation.ValueAnimator.ofArgb(ghostTint,target);tintAnimation.setDuration(120);
+            tintAnimation.addUpdateListener(a->{ghostTint=(Integer)a.getAnimatedValue();if(ghost!=null)ghost.setColorFilter(ghostTint,android.graphics.PorterDuff.Mode.MULTIPLY);});tintAnimation.start();
+        }
         hoverAction=action;
     }
     private void finishNativeDrag() {
@@ -423,6 +443,8 @@ public class MainActivity extends Activity {
         });
     }
     private void clearDragViews() {
+        if(scaleAnimation!=null)scaleAnimation.cancel();if(opacityAnimation!=null)opacityAnimation.cancel();if(tintAnimation!=null)tintAnimation.cancel();
+        ghostTint=WHITE;
         if(ghost!=null){((ViewGroup)ghost.getParent()).removeView(ghost);ghost.setImageDrawable(null);}
         if(fabGhost!=null){((ViewGroup)fabGhost.getParent()).removeView(fabGhost);fabGhost.setImageDrawable(null);}
         if(dropPanel!=null)pageHost.removeView(dropPanel);
@@ -452,11 +474,13 @@ public class MainActivity extends Activity {
             }
             samplesRow.addView(line);
         }
-        LinearLayout controls=row(); controls.addView(samplesRow,lp(0,-2,1));
+        FrameLayout layout=new FrameLayout(this);
+        LinearLayout controls=row();controls.addView(new View(this),lp(0,1,.35f));controls.addView(samplesRow,lp(0,-2,.65f));
+        layout.addView(controls,new FrameLayout.LayoutParams(-1,dp(96),Gravity.TOP));
         Button mode=textButton(item.block?"BLOCK":"AWAIT");swap(mode);
         mode.setOnClickListener(v->{if(!editable())return;item.block=!item.block;mode.setText(item.block?"BLOCK":"AWAIT");swap(mode);});
-        LinearLayout right=column();right.setGravity(Gravity.BOTTOM);right.addView(mode,lp(-1,48));
-        controls.addView(right,lp(108,96));card.addView(controls);
+        layout.addView(mode,new FrameLayout.LayoutParams(dp(112),dp(48),Gravity.BOTTOM|Gravity.START));
+        card.addView(layout,lp(-1,144));
     }
     private void updateSampleSelection(CardItem item, ArrayList<Button> choices, ArrayList<View> marks) {
         for (int i = 0; i < choices.size(); i++) {
@@ -469,18 +493,22 @@ public class MainActivity extends Activity {
     }
 
     private void buildWait(LinearLayout card, CardItem item) {
+        FrameLayout layout=new FrameLayout(this);
         LinearLayout r = row(); r.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         EditText value = input(item.value, "速度或毫秒值"); value.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         r.addView(value, lp(100, 48));
         Button unit = textButton(item.unit); unit.setPadding(dp(8), 0, dp(4), 0); swap(unit);
-        r.addView(unit, lp(84, 48)); card.addView(r);
+        r.addView(unit, lp(84, 48));layout.addView(r,new FrameLayout.LayoutParams(dp(184),dp(48),Gravity.BOTTOM|Gravity.START));
+        LinearLayout upper=column();
         LinearLayout fraction = row(); fraction.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         EditText numerator = input(item.numerator, "分子"), denominator = input(item.denominator, "分母");
         fraction.addView(numerator, lp(54, 44));
         TextView slash = label("/", 18, MUTED); slash.setGravity(Gravity.CENTER); fraction.addView(slash, lp(18, 44));
-        fraction.addView(denominator, lp(54, 44)); card.addView(fraction, lp(-1, 44));
+        fraction.addView(denominator, lp(54, 44)); upper.addView(fraction, lp(-1, 44));
         TextView result = label("", 13, MUTED); result.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        card.addView(result, lp(-1, 28)); waitResult(item, result);
+        upper.addView(result, lp(-1, 28)); waitResult(item, result);
+        layout.addView(upper,new FrameLayout.LayoutParams(dp(150),dp(72),Gravity.TOP|Gravity.END));
+        card.addView(layout,lp(-1,128));
         watch(value, s -> { item.value = s; waitResult(item, result); });
         watch(numerator, s -> { item.numerator = s; waitResult(item, result); });
         watch(denominator, s -> { item.denominator = s; waitResult(item, result); });

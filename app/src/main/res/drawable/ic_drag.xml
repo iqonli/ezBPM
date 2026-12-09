@@ -1,1 +1,5 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="20dp" android:height="20dp" android:viewportWidth="24" android:viewportHeight="24"><path android:fillColor="#1976D2" android:pathData="M3,6h18v2H3z M3,11h18v2H3z M3,16h18v2H3z"/></vector>
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Google Material Icons (MD2), drag_handle. Apache-2.0. Original 24px paths. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="20dp" android:height="20dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#000000" android:pathData="M20,9H4v2h16V9z M4,15h16v-2H4V15z"/>
+</vector>

@@ -1,0 +1,4 @@
+Material Icons by Google, licensed under Apache License 2.0.
+Source: https://github.com/google/material-design-icons
+Original Material Icons (MD2), filled 24px paths converted from SVG to Android VectorDrawable.
+Icons: add, content_copy, delete, drag_handle, pause, play_arrow, swap_horiz, expand_more.

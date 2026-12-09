@@ -372,7 +372,12 @@ public class MainActivity extends Activity {
         });
         playButton.setOnClickListener(v -> {
             clearInput();
+            boolean auditioning = previewPlayer != null && previewPlayer.isPlaying();
             if (previewPlayer != null) previewPlayer.stop();
+            if (auditioning && (loopPlayer == null || !loopPlayer.isRunning())) {
+                updatePlayback();
+                return;
+            }
             toggleLoopPlayback();
         });
 

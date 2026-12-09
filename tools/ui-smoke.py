@@ -111,6 +111,8 @@ screenshot("03-drum")
 
 # Selecting a PLAY sample is a one-shot AWAIT audition; transport stops it before loop playback.
 tap_desc("PLAY 音色 2")
+tap_text("Play loop")  # stops the audition without starting a loop
+wait_text("Play loop")
 tap_text("Play loop")
 wait_text("暂停")
 tap_text("暂停")

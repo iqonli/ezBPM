@@ -128,6 +128,8 @@ public final class BackendInstrumentation extends Instrumentation {
             Button transport=(Button)field(restored,"playButton");
             runOnMainSync(transport::performClick);
             await(()->!preview.isPlaying());
+            check(!uiBoolean(restored,"playing"),"transport click should stop an audition without unexpectedly starting the loop");
+            runOnMainSync(transport::performClick);
             await(()->uiBoolean(restored,"playing"));
             Button[] bankButtons=(Button[])field(restored,"sampleButtons");
             AtomicReference<String> meterState=new AtomicReference<>("not sampled");

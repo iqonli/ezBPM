@@ -18,7 +18,7 @@ public class BuiltInSamplesTest {
     @Test public void stripsOnlyTheInvalidWaveWrapperAroundOggPayload() {
         byte[] payload = new byte[]{'O','g','g','S',1,2,3,4,5};
         byte[] wrapped = new byte[54 + payload.length];
-        System.arraycopy("RIFF", 0, wrapped, 0, 4);
+        wrapped[0] = 'R'; wrapped[1] = 'I'; wrapped[2] = 'F'; wrapped[3] = 'F';
         System.arraycopy(payload, 0, wrapped, 54, payload.length);
         assertArrayEquals(payload, BuiltInSamples.extractAudioPayload(wrapped));
     }

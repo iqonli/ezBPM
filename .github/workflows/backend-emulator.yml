@@ -5,6 +5,8 @@ on:
     paths:
       - "app/src/main/java/com/iqonli/ezbpm/**"
       - "app/src/test/java/com/iqonli/ezbpm/**"
+      - "app/src/androidTest/**"
+      - "app/build.gradle"
       - "app/src/main/AndroidManifest.xml"
       - "tools/ui-smoke.py"
       - ".github/workflows/backend-emulator.yml"
@@ -36,6 +38,11 @@ jobs:
         with:
           gradle-version: "8.13"
 
+      - name: Set up compile SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-36 build-tools;36.0.0"
+
       - name: Run UI and AudioTrack smoke test
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -46,9 +53,13 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 300000
           script: |
-            gradle --no-daemon assembleDebug
+            gradle --no-daemon assembleDebug assembleDebugAndroidTest
             timeout 60s adb wait-for-device
             timeout 120s adb install -r app/build/outputs/apk/debug/app-debug.apk
+            timeout 120s adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            mkdir -p ui-check
+            timeout 90s adb shell am instrument -w com.iqonli.ezbpm.test/com.iqonli.ezbpm.BackendInstrumentation > ui-check/native-test.txt
+            python3 -c "from pathlib import Path; s=Path('ui-check/native-test.txt').read_text(); print(s); assert 'BACKEND_NATIVE_OK' in s"
             timeout 300s python3 tools/ui-smoke.py
 
       - name: Upload emulator evidence

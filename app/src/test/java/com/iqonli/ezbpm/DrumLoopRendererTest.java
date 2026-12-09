@@ -100,4 +100,17 @@ public class DrumLoopRendererTest {
                 Arrays.asList(waitMs("500","0","1"),waitMs("20","1","1")), samples);
         assertEquals(960, loop.frameCount);
     }
+
+    @Test public void subFrameWaitsAccumulateWithoutLosingTempo() {
+        java.util.ArrayList<DrumLoopRenderer.Card> cards=new java.util.ArrayList<>();
+        for(int i=0;i<3000;i++)cards.add(waitMs("0.333333333333","1","1"));
+        assertEquals(48000,DrumLoopRenderer.render(cards,bank(new float[]{.1f})).frameCount);
+    }
+    @Test public void cancellationStopsObsoleteRendering() {
+        try{DrumLoopRenderer.render(Collections.singletonList(waitMs("20","1","1")),bank(new float[]{.1f}),()->true);fail();}
+        catch(java.util.concurrent.CancellationException expected){}
+    }
+    @Test public void invalidSampleValuesAreRejectedAtConstruction() {
+        try{new PcmSample(new float[]{Float.NaN},"bad");fail();}catch(IllegalArgumentException expected){}
+    }
 }

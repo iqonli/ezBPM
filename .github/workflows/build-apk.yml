@@ -35,6 +35,14 @@ jobs:
       - name: Run backend unit tests
         run: gradle --no-daemon --stacktrace testDebugUnitTest
 
+      - name: Upload backend unit test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-unit-tests
+          path: app/build/test-results/testDebugUnitTest/
+          if-no-files-found: ignore
+
       - name: Generate temporary signing key
         shell: bash
         run: |

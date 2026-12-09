@@ -13,13 +13,14 @@ import java.nio.file.StandardCopyOption;
 
 /** Atomic app-private cache for already-decoded sample PCM. */
 public final class PcmSampleStore {
-    private static final int MAGIC = 0x657A4250; // "ezBP"
+    private static final int LEGACY_MAGIC = 0x657A4250;
+    private static final int MAGIC = 0x657A4251; // "ezBP"
     private static final int HEADER_BYTES = 12;
-    private static final int MAX_FRAMES = PcmSample.SAMPLE_RATE * AudioSampleDecoder.MAX_SECONDS;
+    private static final int MAX_FRAMES = PcmSample.MAX_FRAMES;
 
     private PcmSampleStore() {}
 
-    public static void save(File filesDir, int slot, PcmSample sample) throws IOException {
+    public static synchronized void save(File filesDir, int slot, PcmSample sample) throws IOException {
         validateSlot(slot);
         if (sample == null || sample.frameCount() <= 0 || sample.frameCount() > MAX_FRAMES) {
             throw new IOException("PCM 音色长度无效");
@@ -28,12 +29,14 @@ public final class PcmSampleStore {
         if (!directory.exists() && !directory.mkdirs()) throw new IOException("无法创建音色缓存目录");
 
         File target = fileFor(directory, slot);
-        File temporary = new File(directory, target.getName() + ".tmp");
+        File temporary = File.createTempFile(target.getName(), ".tmp", directory);
         try (FileOutputStream file = new FileOutputStream(temporary);
              DataOutputStream output = new DataOutputStream(new BufferedOutputStream(file))) {
             output.writeInt(MAGIC);
             output.writeInt(PcmSample.SAMPLE_RATE);
             output.writeInt(sample.frameCount());
+            output.writeUTF(sample.name);
+            output.writeBoolean(sample.truncated);
             for (float value : sample.mono) {
                 if (!Float.isFinite(value)) throw new IOException("PCM 包含非有限数值");
                 output.writeFloat(value);
@@ -45,6 +48,7 @@ public final class PcmSampleStore {
             throw error;
         }
 
+        if (Thread.currentThread().isInterrupted()) { temporary.delete(); throw new java.io.InterruptedIOException("音色缓存写入已取消"); }
         try {
             Files.move(temporary.toPath(), target.toPath(),
                     StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
@@ -58,20 +62,23 @@ public final class PcmSampleStore {
         }
     }
 
-    public static PcmSample load(File filesDir, int slot, String name) throws IOException {
+    public static synchronized PcmSample load(File filesDir, int slot, String name) throws IOException {
         validateSlot(slot);
         File target = fileFor(new File(filesDir, "audio-samples"), slot);
         if (!target.isFile() || target.length() < HEADER_BYTES) return null;
 
         try (DataInputStream input = new DataInputStream(new BufferedInputStream(new FileInputStream(target)))) {
-            if (input.readInt() != MAGIC) throw new IOException("PCM 缓存标识错误");
+            int magic = input.readInt();
+            if (magic != MAGIC && magic != LEGACY_MAGIC) throw new IOException("PCM 缓存标识错误");
             int sampleRate = input.readInt();
             int frames = input.readInt();
             if (sampleRate != PcmSample.SAMPLE_RATE || frames <= 0 || frames > MAX_FRAMES) {
                 throw new IOException("PCM 缓存参数无效");
             }
             long expected = HEADER_BYTES + (long) frames * 4L;
-            if (target.length() != expected) throw new IOException("PCM 缓存长度不匹配");
+            String storedName = magic == MAGIC ? input.readUTF() : name;
+            boolean truncated = magic == MAGIC && input.readBoolean();
+            if (magic == LEGACY_MAGIC && target.length() != expected) throw new IOException("PCM 缓存长度不匹配");
 
             float[] data = new float[frames];
             for (int i = 0; i < frames; i++) {
@@ -79,11 +86,12 @@ public final class PcmSampleStore {
                 if (!Float.isFinite(value)) throw new IOException("PCM 缓存包含非有限数值");
                 data[i] = value;
             }
-            return new PcmSample(data, name);
+            if (input.read() != -1) throw new IOException("PCM 缓存包含多余数据");
+            return new PcmSample(data, storedName, truncated);
         }
     }
 
-    public static void delete(File filesDir, int slot) {
+    public static synchronized void delete(File filesDir, int slot) {
         validateSlot(slot);
         File target = fileFor(new File(filesDir, "audio-samples"), slot);
         if (target.exists()) target.delete();

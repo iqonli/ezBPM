@@ -110,4 +110,20 @@ public class TapTempoEngineTest {
         assertTrue(stable.isStable());
         assertEquals(60000.0 / 700.0, stable.bpm, 0.001);
     }
+
+    @Test public void fastSwingShortIntervalsAreNotMistakenForDoubleTaps() {
+        TapTempoEngine e=new TapTempoEngine();e.setMode(TapTempoEngine.Mode.SWING);
+        e.tap(0);e.tap(259);e.tap(345);e.tap(604);
+        assertEquals(60000.0/345,e.tap(690).bpm,.001);
+    }
+    @Test public void scalingSurvivesSubsequentTapsAndResetClearsIt() {
+        TapTempoEngine e=new TapTempoEngine();e.tap(0);e.tap(500);e.tap(1000);
+        assertEquals(60,e.scaleBpm(.5),.001);assertEquals(60,e.tap(1500).bpm,.001);
+        assertEquals(120,e.scaleBpm(2),.001);
+        e.reset();e.tap(2000);e.tap(2500);assertEquals(120,e.tap(3000).bpm,.001);
+    }
+    @Test public void duplicateTimestampDoesNotEraseStableEstimate() {
+        TapTempoEngine e=new TapTempoEngine();e.tap(0);e.tap(500);e.tap(1000);
+        assertEquals(120,e.tap(1000).bpm,.001);
+    }
 }

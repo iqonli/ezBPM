@@ -30,7 +30,7 @@ public class BuiltInSamplesTest {
                         new DrumLoopRenderer.Card(true, 2, false, "BPM", "110.12", "1", "1"),
                         new DrumLoopRenderer.Card(false, 0, false, "BPM", "110.12", "2", "3")
                 ), bank);
-        assertEquals(544.875, loop.durationMs, 0.02);
+        assertEquals(60000.0 / 110.12, loop.durationMs, 500.0 / PcmSample.SAMPLE_RATE);
         assertEquals(PcmSample.SAMPLE_RATE, loop.sampleRate);
         assertTrue(loop.frameCount >= DrumLoopRenderer.MIN_LOOP_FRAMES);
     }

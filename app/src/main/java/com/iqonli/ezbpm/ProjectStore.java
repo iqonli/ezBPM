@@ -11,7 +11,8 @@ public final class ProjectStore {
     private ProjectStore() {}
 
     public static String load(Context context) {
-        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_PROJECT, null);
+        try { return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_PROJECT, null); }
+        catch (ClassCastException corruptPreference) { return null; }
     }
 
     public static void save(Context context, String json) {

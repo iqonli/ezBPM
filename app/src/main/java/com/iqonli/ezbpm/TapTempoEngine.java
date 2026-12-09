@@ -17,12 +17,14 @@ public final class TapTempoEngine {
     private long lastTapMs = Long.MIN_VALUE;
     private int acceptedTaps;
     private double bpm = Double.NaN;
+    private double multiplier = 1.0;
     private final ArrayDeque<Double> normalIntervals = new ArrayDeque<>();
     private final ArrayDeque<Double> swingBeatLengths = new ArrayDeque<>();
     private Double pendingSwingInterval;
 
     public synchronized Result tap(long timestampMs) {
-        if (lastTapMs == Long.MIN_VALUE || timestampMs <= lastTapMs) {
+        if (timestampMs == lastTapMs && lastTapMs != Long.MIN_VALUE) return result(false);
+        if (lastTapMs == Long.MIN_VALUE || timestampMs < lastTapMs) {
             clearMeasurements();
             lastTapMs = timestampMs;
             acceptedTaps = 1;
@@ -36,7 +38,7 @@ public final class TapTempoEngine {
             acceptedTaps = 1;
             return result(true);
         }
-        if (delta < MIN_INTERVAL_MS) {
+        if (delta < (mode == Mode.SWING ? 40L : MIN_INTERVAL_MS)) {
             // Ignore accidental double taps without moving the reference timestamp.
             return result(false);
         }
@@ -63,7 +65,7 @@ public final class TapTempoEngine {
 
     public synchronized void reset() {
         lastTapMs = Long.MIN_VALUE;
-        acceptedTaps = 0;
+        acceptedTaps = 0; multiplier = 1.0;
         clearMeasurements();
     }
 
@@ -81,7 +83,15 @@ public final class TapTempoEngine {
     }
 
     public synchronized double getBpm() {
-        return bpm;
+        return bpm * multiplier;
+    }
+
+    public synchronized double scaleBpm(double factor) {
+        double scaled = multiplier * factor;
+        if (!Double.isFinite(factor) || factor <= 0 || !Double.isFinite(scaled) || scaled <= 0 || (Double.isFinite(bpm) && !Double.isFinite(bpm * scaled)))
+            throw new IllegalArgumentException("速度倍率无效");
+        multiplier = scaled;
+        return getBpm();
     }
 
     private boolean addNormalInterval(double interval) {
@@ -128,7 +138,7 @@ public final class TapTempoEngine {
         int intervals = mode == Mode.NORMAL
                 ? normalIntervals.size()
                 : swingBeatLengths.size() * 2 + (pendingSwingInterval == null ? 0 : 1);
-        return new Result(mode, bpm, acceptedTaps, intervals, tempoReset);
+        return new Result(mode, bpm * multiplier, acceptedTaps, intervals, tempoReset);
     }
 
     private static boolean deviates(double value, double baseline, double threshold) {

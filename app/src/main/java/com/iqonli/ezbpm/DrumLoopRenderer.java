@@ -2,6 +2,8 @@ package com.iqonli.ezbpm;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CancellationException;
+import java.util.function.BooleanSupplier;
 
 /** Converts the ordered PLAY/WAIT card sequence into one complete, cyclic mono PCM buffer. */
 public final class DrumLoopRenderer {
@@ -60,6 +62,11 @@ public final class DrumLoopRenderer {
     }
 
     public static RenderedLoop render(List<Card> cards, PcmSample[] sampleBank) {
+        return render(cards, sampleBank, () -> false);
+    }
+
+    public static RenderedLoop render(List<Card> cards, PcmSample[] sampleBank, BooleanSupplier cancelled) {
+        checkCancelled(cancelled);
         if (cards == null || cards.isEmpty()) {
             throw new IllegalArgumentException("卡片序列为空");
         }
@@ -68,9 +75,11 @@ public final class DrumLoopRenderer {
         }
 
         ArrayList<Event> events = new ArrayList<>();
+        double timelineFrames = 0;
         long cursor = 0;
 
         for (int index = 0; index < cards.size(); index++) {
+            checkCancelled(cancelled);
             Card card = cards.get(index);
             if (card == null) throw new IllegalArgumentException("第 " + (index + 1) + " 张卡片无效");
 
@@ -83,13 +92,14 @@ public final class DrumLoopRenderer {
                     throw new IllegalArgumentException("音色 " + (card.sampleIndex + 1) + " 尚未准备好");
                 }
                 events.add(new Event(cursor, sample));
-                if (card.block) cursor = checkedAdd(cursor, sample.frameCount());
+                if (card.block) timelineFrames += sample.frameCount();
             } else {
                 double waitMs = waitDurationMs(card);
-                long frames = Math.round(waitMs * SAMPLE_RATE / 1000.0);
-                cursor = checkedAdd(cursor, frames);
+                timelineFrames += waitMs * SAMPLE_RATE / 1000.0;
             }
 
+            if (!Double.isFinite(timelineFrames) || timelineFrames > MAX_LOOP_FRAMES + 0.000001) throw new IllegalArgumentException("循环超过 120 秒");
+            cursor = Math.round(timelineFrames);
             if (cursor > MAX_LOOP_FRAMES) {
                 throw new IllegalArgumentException("循环超过 120 秒，请缩短 WAIT 或 BLOCK 音频");
             }
@@ -110,6 +120,7 @@ public final class DrumLoopRenderer {
             int destination = (int) (event.startFrame % loopFrames);
             float[] source = event.sample.mono;
             for (int i = 0; i < source.length; i++) {
+                if ((i & 4095) == 0) checkCancelled(cancelled);
                 mix[destination] += source[i] * EVENT_GAIN;
                 destination++;
                 if (destination == loopFrames) destination = 0;
@@ -156,9 +167,8 @@ public final class DrumLoopRenderer {
         return duration;
     }
 
-    private static long checkedAdd(long a, long b) {
-        if (b < 0 || a > Long.MAX_VALUE - b) throw new IllegalArgumentException("播放计划时长溢出");
-        return a + b;
+    private static void checkCancelled(BooleanSupplier cancelled) {
+        if (Thread.currentThread().isInterrupted() || cancelled.getAsBoolean()) throw new CancellationException("渲染已被更新的工程取代");
     }
 
     private static double parse(String raw, String label) {

@@ -29,6 +29,34 @@ public class PcmSampleStoreTest {
         }
     }
 
+
+    @Test public void cacheKeepsItsOwnNameAndTruncationMetadata() throws Exception {
+        File dir=Files.createTempDirectory("ezbpm-meta").toFile();
+        try{
+            PcmSampleStore.save(dir,0,new PcmSample(new float[]{.1f},"new import",true));
+            PcmSample loaded=PcmSampleStore.load(dir,0,"stale project name");
+            assertEquals("new import",loaded.name);assertTrue(loaded.truncated);
+        }finally{deleteRecursively(dir);}
+    }
+    @Test public void failedSaveDoesNotDestroyThePreviousCache() throws Exception {
+        File dir=Files.createTempDirectory("ezbpm-atomic").toFile();
+        try{
+            PcmSampleStore.save(dir,0,new PcmSample(new float[]{.1f},"valid"));
+            Thread.currentThread().interrupt();
+            try{PcmSampleStore.save(dir,0,new PcmSample(new float[]{.9f},"cancelled"));fail();}catch(java.io.InterruptedIOException expected){}
+            finally{Thread.interrupted();}
+            assertEquals("valid",PcmSampleStore.load(dir,0,"unused").name);
+        }finally{deleteRecursively(dir);}
+    }
+    @Test public void concurrentWritesAreWholeFiles() throws Exception {
+        File dir=Files.createTempDirectory("ezbpm-concurrent").toFile();
+        java.util.concurrent.atomic.AtomicReference<Throwable> error=new java.util.concurrent.atomic.AtomicReference<>();
+        try{
+            Runnable writer=()->{try{for(int i=0;i<20;i++)PcmSampleStore.save(dir,0,new PcmSample(new float[]{.1f,.2f},Thread.currentThread().getName()));}catch(Throwable e){error.set(e);}};
+            Thread a=new Thread(writer,"a"),b=new Thread(writer,"b");a.start();b.start();a.join();b.join();
+            assertNull(error.get());assertEquals(2,PcmSampleStore.load(dir,0,"unknown").frameCount());
+        }finally{deleteRecursively(dir);}
+    }
     private static void deleteRecursively(File file) {
         if (file.isDirectory()) {
             File[] children = file.listFiles();

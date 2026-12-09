@@ -86,6 +86,8 @@ public class MainActivity extends Activity {
     private TapTempoEngine tempoEngine;
     private LoopAudioPlayer loopPlayer;
     private ExecutorService backendExecutor;
+    private ExecutorService sampleExecutor;
+    private java.util.concurrent.Future<?> renderFuture;
     private Handler mainHandler;
     private final AtomicInteger renderGeneration = new AtomicInteger();
     private Runnable hotRenderTask;
@@ -94,6 +96,8 @@ public class MainActivity extends Activity {
     private boolean startPending;
     private boolean hotRenderInFlight;
     private boolean renderPlanInvalid;
+    private int sampleJobs;
+    private boolean waitingForSamples;
 
     private static class CardItem {
         long id;
@@ -124,11 +128,17 @@ public class MainActivity extends Activity {
             thread.setPriority(Thread.NORM_PRIORITY);
             return thread;
         });
+        sampleExecutor = Executors.newSingleThreadExecutor(r -> new Thread(r,"ezBPM-SampleIO"));
         pcmSamples = BuiltInSamples.createBank();
         tempoEngine = new TapTempoEngine();
         loopPlayer = new LoopAudioPlayer(message -> mainHandler.post(() -> {
             if (isFinishing() || isDestroyed()) return;
-            playing = false;
+            if (loopPlayer.isRunning()) return;
+            playing = false; startPending = false; hotRenderInFlight = false;
+            renderGeneration.incrementAndGet();
+            if (renderFuture != null) renderFuture.cancel(true);
+            if (hotRenderTask != null) mainHandler.removeCallbacks(hotRenderTask);
+            hotRenderTask = null;
             updatePlayback();
             Toast.makeText(this, "播放失败：" + message, Toast.LENGTH_LONG).show();
         }));
@@ -255,8 +265,8 @@ public class MainActivity extends Activity {
         Button half = textButton("× 0.5"), twice = textButton("× 2");
         first.removeView(mode);first.removeView(reset);
         first.addView(half,lp(0,48,1));first.addView(twice,lp(0,48,1));first.addView(mode,lp(0,48,1.5f));first.addView(reset,lp(0,48,1));
-        half.setOnClickListener(v -> { if (stableBpm != null) setTapResult(stableBpm * .5); });
-        twice.setOnClickListener(v -> { if (stableBpm != null) setTapResult(stableBpm * 2); });
+        half.setOnClickListener(v -> { if (stableBpm != null) setTapResult(tempoEngine.scaleBpm(.5)); });
+        twice.setOnClickListener(v -> { if (stableBpm != null) setTapResult(tempoEngine.scaleBpm(2)); });
         FrameLayout.LayoutParams d = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
         d.setMargins(dp(20), 0, dp(20), dp(20)); tapSurface.addView(dock, d);
     }
@@ -731,7 +741,8 @@ public class MainActivity extends Activity {
 
         final int slot = sample;
         final int token = ++sampleLoadGeneration[slot];
-        backendExecutor.execute(() -> {
+        sampleJobs++;
+        sampleExecutor.execute(() -> {
             PcmSample decoded = null;
             String failure = null;
             try {
@@ -744,10 +755,12 @@ public class MainActivity extends Activity {
             final PcmSample loaded = decoded;
             final String errorMessage = failure;
             mainHandler.post(() -> {
-                if (isFinishing() || isDestroyed() || token != sampleLoadGeneration[slot]) return;
+                if (isFinishing() || isDestroyed()) return;
+                sampleJobs--;
+                if (token != sampleLoadGeneration[slot]) { samplesSettled(); return; }
                 if (loaded == null) {
                     Toast.makeText(this, "音频导入失败：" + errorMessage, Toast.LENGTH_LONG).show();
-                    return;
+                    samplesSettled(); return;
                 }
                 pcmSamples[slot] = loaded;
                 samples[slot] = name;
@@ -758,6 +771,7 @@ public class MainActivity extends Activity {
                 String message = "已载入音色 " + (slot + 1);
                 if (loaded.truncated) message += "（已截取前 15 秒）";
                 Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+                samplesSettled();
             });
         });
     }
@@ -781,7 +795,8 @@ public class MainActivity extends Activity {
             final int index = slot;
             final String savedUri = sampleUris[index];
             final int token = ++sampleLoadGeneration[index];
-            backendExecutor.execute(() -> {
+            sampleJobs++;
+            sampleExecutor.execute(() -> {
                 PcmSample decoded = null;
                 String failure = null;
                 try {
@@ -800,9 +815,12 @@ public class MainActivity extends Activity {
                 final PcmSample loaded = decoded;
                 final boolean loadFailed = failure != null;
                 mainHandler.post(() -> {
-                    if (isFinishing() || isDestroyed() || token != sampleLoadGeneration[index]) return;
+                    if (isFinishing() || isDestroyed()) return;
+                    sampleJobs--;
+                    if (token != sampleLoadGeneration[index]) { samplesSettled(); return; }
                     if (loaded != null) {
                         pcmSamples[index] = loaded;
+                        samples[index] = loaded.name;
                         if (loaded.truncated) {
                             Toast.makeText(this, "音色 " + (index + 1) + " 已截取前 15 秒", Toast.LENGTH_SHORT).show();
                         }
@@ -816,8 +834,16 @@ public class MainActivity extends Activity {
                     }
                     updateSampleDescriptions();
                     scheduleHotRender();
+                    samplesSettled();
                 });
             });
+        }
+    }
+
+    private void samplesSettled() {
+        if (sampleJobs == 0 && waitingForSamples) {
+            waitingForSamples = false;
+            renderLoopAsync(startPending);
         }
     }
 
@@ -851,20 +877,28 @@ public class MainActivity extends Activity {
 
             JSONArray savedCards = project.optJSONArray("cards");
             if (savedCards == null) return false;
-            cards.clear();
+            ArrayList<CardItem> restored = new ArrayList<>();
+            java.util.HashSet<Long> ids = new java.util.HashSet<>();
+            nextId = 1;
             for (int i = 0; i < savedCards.length(); i++) {
                 JSONObject item = savedCards.optJSONObject(i);
                 if (item == null) continue;
-                CardItem card = new CardItem(item.optLong("id", nextId++), item.optBoolean("play", false));
-                card.sample = item.optInt("sample", 0);
+                long id = item.optLong("id", nextId);
+                if (id <= 0 || id >= Long.MAX_VALUE - savedCards.length() || !ids.add(id)) {
+                    while (ids.contains(nextId)) nextId++;
+                    id = nextId; ids.add(id);
+                }
+                CardItem card = new CardItem(id, item.optBoolean("play", false));
+                card.sample = Math.max(0, Math.min(7, item.optInt("sample", 0)));
                 card.block = item.optBoolean("block", false);
                 card.unit = item.optString("unit", "BPM");
                 card.value = item.optString("value", "110.12");
                 card.numerator = item.optString("numerator", "1");
                 card.denominator = item.optString("denominator", "1");
-                cards.add(card);
+                restored.add(card);
                 nextId = Math.max(nextId, card.id + 1);
             }
+            cards.clear(); cards.addAll(restored);
             return true;
         } catch (Exception ignored) {
             return false;
@@ -923,7 +957,9 @@ public class MainActivity extends Activity {
 
     private void scheduleHotRender() {
         if (loopPlayer == null || backendExecutor == null) return;
+        if (locked && playing) { renderPlanInvalid = true; return; }
         if (hotRenderTask != null) mainHandler.removeCallbacks(hotRenderTask);
+        if (renderFuture != null) renderFuture.cancel(true);
 
         if (startPending) {
             // An edit made while the initial render is being built invalidates that snapshot.
@@ -958,11 +994,13 @@ public class MainActivity extends Activity {
             if (hotRenderTask != null) mainHandler.removeCallbacks(hotRenderTask);
             hotRenderTask = null;
             renderGeneration.incrementAndGet();
-            startPending = false;
+            startPending = false; waitingForSamples = false;
+            if (renderFuture != null) renderFuture.cancel(true);
             return;
         }
+        if (sampleJobs > 0) { renderLoopAsync(true); return; }
         if (loopPlayer.isPaused()) {
-            if (renderPlanInvalid || hotRenderTask != null || hotRenderInFlight) {
+            if (renderPlanInvalid || hotRenderTask != null || hotRenderInFlight || waitingForSamples) {
                 if (hotRenderTask != null) mainHandler.removeCallbacks(hotRenderTask);
                 hotRenderTask = null;
                 hotRenderInFlight = false;
@@ -980,6 +1018,12 @@ public class MainActivity extends Activity {
     }
 
     private void renderLoopAsync(boolean startWhenReady) {
+        if (sampleJobs > 0) {
+            waitingForSamples = true;
+            if (startWhenReady) startPending = true;
+            return;
+        }
+        waitingForSamples = false;
         if (startWhenReady) {
             startPending = true;
             hotRenderInFlight = false;
@@ -994,11 +1038,13 @@ public class MainActivity extends Activity {
         }
         final PcmSample[] bank = pcmSamples.clone();
 
-        backendExecutor.execute(() -> {
+        if (renderFuture != null) renderFuture.cancel(true);
+        renderFuture = backendExecutor.submit(() -> {
+            if (generation != renderGeneration.get() || Thread.currentThread().isInterrupted()) return;
             DrumLoopRenderer.RenderedLoop rendered = null;
             String failure = null;
             try {
-                rendered = DrumLoopRenderer.render(plan, bank);
+                rendered = DrumLoopRenderer.render(plan, bank, () -> generation != renderGeneration.get());
             } catch (Exception error) {
                 failure = error.getMessage() == null ? "播放计划无效" : error.getMessage();
             }
@@ -1051,6 +1097,7 @@ public class MainActivity extends Activity {
         }
         for (int i = 0; i < sampleLoadGeneration.length; i++) sampleLoadGeneration[i]++;
         if (backendExecutor != null) backendExecutor.shutdownNow();
+        if (sampleExecutor != null) sampleExecutor.shutdownNow();
         if (loopPlayer != null) loopPlayer.release();
         super.onDestroy();
     }

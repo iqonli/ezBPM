@@ -10,7 +10,6 @@ import android.os.SystemClock;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 
 /** Native Android MediaExtractor/MediaCodec decoder. Output is mono 48 kHz float PCM. */
 public final class AudioSampleDecoder {
@@ -27,7 +26,7 @@ public final class AudioSampleDecoder {
         MediaExtractor extractor = new MediaExtractor();
         MediaCodec decoder = null;
         boolean started = false;
-        FloatBuilder decoded = new FloatBuilder();
+        PcmConverter converter = null;
         int sourceRate = -1;
         int channels = -1;
         int pcmEncoding = AudioFormat.ENCODING_PCM_16BIT;
@@ -61,6 +60,7 @@ public final class AudioSampleDecoder {
 
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
             while (!outputDone) {
+                if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException("音频解码已取消");
                 if (SystemClock.elapsedRealtime() - decodeStartedAt > MAX_DECODE_MILLIS) {
                     throw new IOException("音频解码超时");
                 }
@@ -92,7 +92,7 @@ public final class AudioSampleDecoder {
                         pcmEncoding = outputFormat.getInteger(MediaFormat.KEY_PCM_ENCODING);
                     }
                 } else if (outputIndex >= 0) {
-                    if (info.size > 0) {
+                    if (info.size > 0 && (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
                         MediaFormat outputFormat = decoder.getOutputFormat();
                         if (sourceRate <= 0) sourceRate = outputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE);
                         if (channels <= 0) channels = outputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
@@ -101,8 +101,10 @@ public final class AudioSampleDecoder {
                         }
                         ByteBuffer output = decoder.getOutputBuffer(outputIndex);
                         if (output == null) throw new IOException("解码器输出缓冲区不可用");
-                        appendPcm(output, info, channels, pcmEncoding, decoded);
-                        if (sourceRate > 0 && decoded.size() >= sourceRate * MAX_SECONDS) {
+                        if (converter == null) converter = new PcmConverter(sourceRate, channels, pcmEncoding, PcmSample.MAX_FRAMES);
+                        else if (!converter.matches(sourceRate, channels, pcmEncoding)) throw new IOException("音频在解码过程中改变了 PCM 格式");
+                        converter.append(output, info.offset, info.size);
+                        if (converter.full()) {
                             truncated = true;
                             outputDone = true;
                         }
@@ -112,19 +114,8 @@ public final class AudioSampleDecoder {
                 }
             }
 
-            if (sourceRate <= 0 || channels <= 0 || decoded.size() == 0) {
-                throw new IOException("音频解码后没有可用 PCM 数据");
-            }
-
-            float[] source = decoded.toArray();
-            int maxSourceFrames = sourceRate * MAX_SECONDS;
-            if (source.length > maxSourceFrames) {
-                float[] clipped = new float[maxSourceFrames];
-                System.arraycopy(source, 0, clipped, 0, clipped.length);
-                source = clipped;
-                truncated = true;
-            }
-            float[] resampled = resample(source, sourceRate, PcmSample.SAMPLE_RATE);
+            if (converter == null) throw new IOException("音频解码后没有可用 PCM 数据");
+            float[] resampled = converter.finish();
             BuiltInSamples.normalize(resampled, 0.90f);
             return new PcmSample(resampled, displayName, truncated);
         } catch (IOException e) {
@@ -142,80 +133,4 @@ public final class AudioSampleDecoder {
         }
     }
 
-    private static void appendPcm(ByteBuffer source, MediaCodec.BufferInfo info,
-                                  int channels, int encoding, FloatBuilder target) throws IOException {
-        if (channels <= 0) throw new IOException("音频声道数无效");
-        ByteBuffer buffer = source.duplicate().order(ByteOrder.LITTLE_ENDIAN);
-        buffer.position(info.offset);
-        buffer.limit(info.offset + info.size);
-
-        int bytesPerSample;
-        if (encoding == AudioFormat.ENCODING_PCM_FLOAT
-                || encoding == AudioFormat.ENCODING_PCM_32BIT) bytesPerSample = 4;
-        else if (encoding == AudioFormat.ENCODING_PCM_24BIT_PACKED) bytesPerSample = 3;
-        else if (encoding == AudioFormat.ENCODING_PCM_16BIT) bytesPerSample = 2;
-        else if (encoding == AudioFormat.ENCODING_PCM_8BIT) bytesPerSample = 1;
-        else throw new IOException("暂不支持该 PCM 编码：" + encoding);
-
-        int frameBytes = channels * bytesPerSample;
-        while (buffer.remaining() >= frameBytes) {
-            double sum = 0;
-            for (int channel = 0; channel < channels; channel++) {
-                float value;
-                if (encoding == AudioFormat.ENCODING_PCM_FLOAT) {
-                    value = buffer.getFloat();
-                } else if (encoding == AudioFormat.ENCODING_PCM_32BIT) {
-                    value = buffer.getInt() / 2147483648.0f;
-                } else if (encoding == AudioFormat.ENCODING_PCM_24BIT_PACKED) {
-                    int b0 = buffer.get() & 0xFF;
-                    int b1 = buffer.get() & 0xFF;
-                    int b2 = buffer.get() & 0xFF;
-                    int packed = b0 | (b1 << 8) | (b2 << 16);
-                    if ((packed & 0x800000) != 0) packed |= 0xFF000000;
-                    value = packed / 8388608.0f;
-                } else if (encoding == AudioFormat.ENCODING_PCM_16BIT) {
-                    value = buffer.getShort() / 32768.0f;
-                } else {
-                    value = ((buffer.get() & 0xFF) - 128) / 128.0f;
-                }
-                if (!Float.isFinite(value)) value = 0;
-                sum += value;
-            }
-            target.add((float) (sum / channels));
-        }
-    }
-
-    private static float[] resample(float[] source, int sourceRate, int targetRate) {
-        if (sourceRate == targetRate) return source;
-        int outputFrames = Math.max(1, (int) Math.round(source.length * (double) targetRate / sourceRate));
-        float[] output = new float[outputFrames];
-        double step = sourceRate / (double) targetRate;
-        for (int i = 0; i < outputFrames; i++) {
-            double position = i * step;
-            int left = Math.min(source.length - 1, (int) position);
-            int right = Math.min(source.length - 1, left + 1);
-            float fraction = (float) (position - left);
-            output[i] = source[left] + (source[right] - source[left]) * fraction;
-        }
-        return output;
-    }
-
-    private static final class FloatBuilder {
-        private float[] data = new float[8192];
-        private int size;
-        void add(float value) {
-            if (size == data.length) {
-                float[] larger = new float[data.length * 2];
-                System.arraycopy(data, 0, larger, 0, data.length);
-                data = larger;
-            }
-            data[size++] = value;
-        }
-        int size() { return size; }
-        float[] toArray() {
-            float[] result = new float[size];
-            System.arraycopy(data, 0, result, 0, size);
-            return result;
-        }
-    }
 }

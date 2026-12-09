@@ -92,9 +92,9 @@ assert find_text("TAP") is not None
 screenshot("01-tap")
 
 # Normal TAP: three evenly spaced taps should establish a stable reading.
-tap_desc("点击测速区域", 0.5)
-tap_desc("点击测速区域", 0.5)
-tap_desc("点击测速区域", 0.5)
+tap_x, tap_y = bounds(find_desc("点击测速区域"))
+# Query accessibility once; repeated dumps take seconds and corrupt a tempo measurement.
+adb("shell", f"input tap {tap_x} {tap_y}\nsleep 0.5\ninput tap {tap_x} {tap_y}\nsleep 0.5\ninput tap {tap_x} {tap_y}")
 tap_value = nodes()
 readings = []
 for node in tap_value:
@@ -161,13 +161,16 @@ tap_desc("在底部添加卡片")
 wait_text("添加")
 tap_last_text("WAIT")
 time.sleep(1)
-before = sum(1 for node in nodes() if node.get("text") == "WAIT")
+# Scroll to a stable anchor; otherwise viewport visibility changes can fake a persistence failure.
+tap_text("点击测速")
+tap_text("鼓机")
+before = [node.get("content-desc") for node in nodes() if "，卡片 " in node.get("content-desc", "")]
 adb("shell", "am", "force-stop", "com.iqonli.ezbpm")
 adb("shell", "am", "start", "-W", "-n", "com.iqonli.ezbpm/.MainActivity")
 time.sleep(2)
 tap_text("鼓机")
 time.sleep(0.5)
-after = sum(1 for node in nodes() if node.get("text") == "WAIT")
+after = [node.get("content-desc") for node in nodes() if "，卡片 " in node.get("content-desc", "")]
 if after != before:
     raise AssertionError(f"Card persistence mismatch: before={before}, after={after}")
 screenshot("06-restored")

@@ -10,7 +10,6 @@ public final class TapTempoEngine {
     public enum Mode { NORMAL, SWING }
 
     public static final long MIN_INTERVAL_MS = 100L;
-    public static final long IDLE_RESET_MS = 3000L;
     public static final double TEMPO_CHANGE_RATIO = 0.20;
 
     private static final int MAX_TEMPO_POINTS = 16;
@@ -34,12 +33,6 @@ public final class TapTempoEngine {
         }
 
         long delta = timestampMs - lastTapMs;
-        if (delta > IDLE_RESET_MS) {
-            clearMeasurements();
-            lastTapMs = timestampMs;
-            acceptedTaps = 1;
-            return result(true);
-        }
         if (delta < (mode == Mode.SWING ? 40L : MIN_INTERVAL_MS)) {
             // Ignore accidental double taps without moving the reference timestamp.
             return result(false);
@@ -56,8 +49,10 @@ public final class TapTempoEngine {
     public synchronized void setMode(Mode newMode) {
         if (newMode == null) throw new IllegalArgumentException("Mode is required");
         if (mode != newMode) {
+            double previous = getBpm();
             mode = newMode;
             reset();
+            bpm = previous;
         }
     }
 
@@ -71,13 +66,10 @@ public final class TapTempoEngine {
         clearMeasurements();
     }
 
-    public synchronized boolean expireIfIdle(long timestampMs) {
-        if (lastTapMs != Long.MIN_VALUE && timestampMs > lastTapMs
-                && timestampMs - lastTapMs > IDLE_RESET_MS) {
-            reset();
-            return true;
-        }
-        return false;
+    /** Activity recreation retains the readout without reviving an obsolete sampling window. */
+    public synchronized void restoreReadout(double value) {
+        if (!Double.isFinite(value) || value <= 0) throw new IllegalArgumentException("Invalid BPM readout");
+        reset(); bpm = value;
     }
 
     public synchronized long getLastTapTimestampMs() {
@@ -185,3 +177,4 @@ public final class TapTempoEngine {
         }
     }
 }
+

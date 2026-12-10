@@ -107,18 +107,32 @@ public class TapTempoEngineTest {
         assertEquals(Long.MIN_VALUE, engine.getLastTapTimestampMs());
     }
 
-    @Test public void idleAndModeSwitchResetSampling() {
+    @Test public void slowTempoHasNoThreeSecondIntervalLimit() {
         TapTempoEngine engine = new TapTempoEngine();
-        engine.tap(0);
-        engine.tap(500);
-        engine.tap(1000);
-        assertTrue(engine.tap(4501).acceptedTaps == 1);
-        assertFalse(Double.isFinite(engine.getBpm()));
+        engine.tap(0); engine.tap(4000);
+        assertEquals(15, engine.tap(8000).bpm, .001);
+        assertEquals(15, engine.getBpm(), .001);
+        assertEquals(15, engine.tap(12000).bpm, .001);
+    }
 
-        engine.tap(5001);
+    @Test public void modeSwitchRetainsScaledReadoutUntilNextTap() {
+        TapTempoEngine engine = new TapTempoEngine();
+        engine.tap(0); engine.tap(500); engine.tap(1000); engine.scaleBpm(.5);
         engine.setMode(TapTempoEngine.Mode.SWING);
+        assertEquals(60, engine.getBpm(), .001);
+        engine.setMode(TapTempoEngine.Mode.NORMAL);
+        assertEquals(60, engine.getBpm(), .001);
+        assertEquals(120, engine.scaleBpm(2), .001);
+        assertEquals(0, engine.tap(500000).intervalCount);
         assertFalse(Double.isFinite(engine.getBpm()));
-        assertEquals(0, engine.tap(5501).intervalCount);
+    }
+
+    @Test public void restoredReadoutCanBeScaledAndExplicitResetStillClearsIt() {
+        TapTempoEngine engine = new TapTempoEngine(); engine.restoreReadout(123.45);
+        assertEquals(246.9, engine.scaleBpm(2), .001);
+        engine.setMode(TapTempoEngine.Mode.SWING);
+        assertEquals(246.9, engine.getBpm(), .001);
+        engine.reset(); assertFalse(Double.isFinite(engine.getBpm()));
     }
 
     @Test public void swingCombinesLongAndShortSubdivisionsAsOneBeat() {
@@ -170,3 +184,4 @@ public class TapTempoEngineTest {
         assertEquals(120,e.tap(1000).bpm,.001);
     }
 }
+

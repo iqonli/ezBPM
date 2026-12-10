@@ -1,12 +1,12 @@
 # ezBPM
 
-Android Tap Tempo 与卡片式 Loop 鼓机。包名 `com.iqonli.ezbpm`，版本 `1.0.0`，versionCode `1`。
+Android Tap Tempo 与卡片式 Loop 鼓机。包名 `com.iqonli.ezbpm`，版本 `1.0.1`，versionCode `2`。
 
 [下载 APK](https://github.com/iqonli/ezBPM/releases/latest) · [简单完整的实机测试步骤](TESTING.md)
 
 ## Tap Tempo
 
-Normal 使用最近最多 16 个有效间隔的算术平均值计算 BPM；Swing 将相邻长短间隔配为一拍，计算最近最多 16 个拍长的平均值。节奏突变检测使用中位数基准，偏差超过 20% 重新采样；停止超过 3 秒重置。支持 ×0.5、×2、Reset，TAP 使用 CONFIRM 触感。
+Normal 使用最近最多 16 个有效间隔的算术平均值计算 BPM；Swing 将相邻长短间隔配为一拍，计算最近最多 16 个拍长的平均值。节奏突变检测使用中位数基准，偏差超过 20% 重新采样；没有停止超时限制，最后读数在下一次 TAP 前保留，切换 Normal/Swing 也保留。支持 ×0.5、×2、Reset，TAP 使用 CONFIRM 触感。
 
 ## Loop
 

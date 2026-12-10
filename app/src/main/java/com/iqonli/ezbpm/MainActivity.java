@@ -144,7 +144,6 @@ public class MainActivity extends Activity {
     private final AtomicInteger renderGeneration = new AtomicInteger();
     private Runnable hotRenderTask;
     private Runnable saveTask;
-    private Runnable tapIdleTask;
     private boolean startPending;
     private boolean hotRenderInFlight;
     private boolean renderPlanInvalid;
@@ -247,6 +246,7 @@ public class MainActivity extends Activity {
             waitMemory = savedWaitMemory == null ? null : CardItem.restore(savedWaitMemory);
         }
         tempoEngine.setMode(swing ? TapTempoEngine.Mode.SWING : TapTempoEngine.Mode.NORMAL);
+        if (stableBpm != null) tempoEngine.restoreReadout(stableBpm);
         getWindow().setStatusBarColor(BLUE);
         getWindow().setNavigationBarColor(BLUE);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
@@ -384,7 +384,6 @@ public class MainActivity extends Activity {
             taps = result.acceptedTaps;
             setTapResult(result.isStable() ? result.bpm : null);
             beatMarks.invalidate();
-            scheduleTapIdleReset();
             performHaptic(v, HAPTIC_TAP);
         });
 
@@ -398,14 +397,12 @@ public class MainActivity extends Activity {
         mode.setOnClickListener(v -> {
             swing = !swing;
             tempoEngine.setMode(swing ? TapTempoEngine.Mode.SWING : TapTempoEngine.Mode.NORMAL);
-            taps = 0; setTapResult(null); beatMarks.invalidate();
-            cancelTapIdleReset();
+            taps = 0; beatMarks.invalidate();
             mode.setText(swing ? "Swing" : "Normal"); swap(mode);
             saveProjectDebounced();
         });
         reset.setOnClickListener(v -> {
             tempoEngine.reset(); taps = 0; setTapResult(null); beatMarks.invalidate();
-            cancelTapIdleReset();
         });
         LinearLayout scale = row();
         Button half = textButton("× 0.5"), twice = textButton("× 2");
@@ -416,28 +413,6 @@ public class MainActivity extends Activity {
         twice.setOnClickListener(v -> { if (stableBpm != null) setTapResult(tempoEngine.scaleBpm(2)); });
         FrameLayout.LayoutParams d = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
         d.setMargins(dp(20), 0, dp(20), dp(20)); tapSurface.addView(dock, d);
-    }
-
-    private void scheduleTapIdleReset() {
-        cancelTapIdleReset();
-        long lastTap = tempoEngine.getLastTapTimestampMs();
-        if (lastTap == Long.MIN_VALUE) return;
-        long remaining = lastTap + TapTempoEngine.IDLE_RESET_MS + 1L - SystemClock.elapsedRealtime();
-        tapIdleTask = () -> {
-            if (tempoEngine.expireIfIdle(SystemClock.elapsedRealtime())) {
-                taps = 0;
-                setTapResult(null);
-                if (beatMarks != null) beatMarks.invalidate();
-            } else {
-                scheduleTapIdleReset();
-            }
-        };
-        mainHandler.postDelayed(tapIdleTask, Math.max(1L, remaining));
-    }
-
-    private void cancelTapIdleReset() {
-        if (mainHandler != null && tapIdleTask != null) mainHandler.removeCallbacks(tapIdleTask);
-        tapIdleTask = null;
     }
 
     public void setTapResult(Double bpm) {
@@ -2111,7 +2086,6 @@ public class MainActivity extends Activity {
         startPending = false;
         hotRenderInFlight = false;
         renderPlanInvalid = false;
-        cancelTapIdleReset();
         if (mainHandler != null) {
             if (hotRenderTask != null) mainHandler.removeCallbacks(hotRenderTask);
             if (saveTask != null) mainHandler.removeCallbacks(saveTask);

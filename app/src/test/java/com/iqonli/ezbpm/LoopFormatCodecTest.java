@@ -72,7 +72,6 @@ public class LoopFormatCodecTest {
     }
 
     @Test public void jsonRequiresExactFieldsAndPositiveUniqueSamples() {
-        assertInvalid("[{\"type\":\"play\",\"mode\":\"await\",\"samples\":[]}]");
         assertInvalid("[{\"type\":\"play\",\"mode\":\"await\",\"samples\":[1,1]}]");
         assertInvalid("[{\"type\":\"play\",\"mode\":\"await\",\"samples\":[0]}]");
         assertInvalid("[{\"type\":\"play\",\"mode\":\"await\",\"samples\":[1.2]}]");
@@ -87,8 +86,17 @@ public class LoopFormatCodecTest {
         assertEquals(Arrays.asList(1,2),commands.get(0).samples);
     }
 
+    @Test public void vibrationOnlyCardRoundTripsWithoutInventingSamples() {
+        LoopFormatCodec.Parsed parsed = LoopFormatCodec.parse("play,await,~");
+        assertTrue(parsed.commands.get(0).samples.isEmpty());
+        assertTrue(parsed.commands.get(0).vibration);
+        assertEquals("play,await,~", LoopFormatCodec.convert(LoopFormatCodec.convert("play,await,~")));
+        assertTrue(LoopFormatCodec.parse("play,block,").commands.get(0).samples.isEmpty());
+    }
+
     private static void assertInvalid(String value) {
         try { LoopFormatCodec.parse(value); fail("Expected invalid loop: "+value); }
         catch(IllegalArgumentException expected) { assertNotNull(expected.getMessage()); }
     }
 }
+

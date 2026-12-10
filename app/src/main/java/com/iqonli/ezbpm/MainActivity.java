@@ -162,7 +162,6 @@ public class MainActivity extends Activity {
             ArrayList<Integer> saved = b.getIntegerArrayList("sampleIndices");
             if (saved != null) c.samples = new ArrayList<>(saved);
             else c.samples = new ArrayList<>(Collections.singletonList(b.getInt("sample", 0)));
-            if (c.samples.isEmpty()) c.samples.add(0);
             c.block = b.getBoolean("block"); c.vibration = b.getBoolean("vibration", false);
             c.unit = b.getString("unit", "BPM"); c.value = b.getString("value", "120");
             c.numerator = b.getString("n", "1"); c.denominator = b.getString("d", "1"); return c;
@@ -308,6 +307,14 @@ public class MainActivity extends Activity {
         installHaptics(loopEditorButton, HAPTIC_ACTION);
         loopEditorButton.setOnClickListener(v -> showLoopEditor());
         bar.addView(loopEditorButton, lp(40, 40));
+        ImageButton settings = new ImageButton(this);
+        settings.setImageResource(R.drawable.ic_settings);
+        settings.setImageTintList(ColorStateList.valueOf(FG));
+        settings.setBackgroundResource(selectable());
+        settings.setContentDescription("Settings");
+        installHaptics(settings, HAPTIC_ACTION);
+        settings.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
+        bar.addView(settings, lp(48, 48));
         root.addView(bar, lp(-1, barHeight));
         LinearLayout tabBar = row(); tabBar.setBackgroundColor(WHITE); tabBar.setElevation(dp(2));
         for (int i = 0; i < 2; i++) {
@@ -604,6 +611,18 @@ public class MainActivity extends Activity {
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Batch replace").setView(scroll).create();
         rebuild.run();
         apply.setOnClickListener(v -> {
+            try {
+                for (CardItem card : cards) {
+                    if (!selectedCardIds.contains(card.id) || !matchesBatch(card, match)) continue;
+                    CardItem candidate = CardItem.restore(card.save());
+                    applyBatchReplacement(candidate, replacement);
+                    if (!candidate.play) DrumLoopRenderer.waitDurationMs(new DrumLoopRenderer.Card(false, 0, false,
+                            candidate.unit, candidate.value, candidate.numerator, candidate.denominator));
+                }
+            } catch (IllegalArgumentException invalid) {
+                Toast.makeText(this, invalid.getMessage(), Toast.LENGTH_LONG).show();
+                return;
+            }
             int matched = 0, changed = 0;
             for (CardItem card : cards) {
                 if (!selectedCardIds.contains(card.id) || card.play != match.play || !matchesBatch(card, match)) continue;
@@ -1225,7 +1244,7 @@ public class MainActivity extends Activity {
     }
 
     private void updatePlaySampleButton(Button button, boolean selected, boolean vibration) {
-        int color = selected ? (vibration ? 0xFF9C27B0 : ACCENT) : 0xFFEEEEEE;
+        int color = selected ? (vibration ? 0xFF9C27B0 : ACCENT) : (vibration ? 0xFFE4D7E7 : 0xFFEEEEEE);
         button.setBackgroundTintList(ColorStateList.valueOf(color));
         button.setTextColor(selected ? WHITE : FG);
     }
@@ -1351,7 +1370,6 @@ public class MainActivity extends Activity {
         } else if (json.has("sample")) {
             card.samples = new ArrayList<>(Collections.singletonList(Math.max(0, json.optInt("sample", 0))));
         }
-        if (card.samples.isEmpty()) card.samples.add(0);
         card.block = json.optBoolean("block", false); card.vibration = json.optBoolean("vibration", false);
         card.unit = json.optString("unit", "BPM"); card.value = json.optString("value", "120");
         card.numerator = json.optString("numerator", "1"); card.denominator = json.optString("denominator", "1");
@@ -1759,8 +1777,7 @@ public class MainActivity extends Activity {
                 } else {
                     card.samples = new ArrayList<>(Collections.singletonList(Math.max(0, item.optInt("sample", 0))));
                 }
-                if (card.samples.isEmpty()) card.samples.add(0);
-                card.block = item.optBoolean("block", false);
+                        card.block = item.optBoolean("block", false);
                 card.vibration = item.optBoolean("vibration", false);
                 card.unit = item.optString("unit", "BPM");
                 card.value = item.optString("value", "120");
@@ -2232,3 +2249,4 @@ public class MainActivity extends Activity {
         if (dialog.getWindow() != null) dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
     }
 }
+

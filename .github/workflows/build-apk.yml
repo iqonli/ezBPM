@@ -43,13 +43,37 @@ jobs:
           path: app/build/test-results/testDebugUnitTest/
           if-no-files-found: ignore
 
+      # Optional permanent identity; absent secrets keep the existing temporary signing flow.
+      - name: Load iqonli-1 signing identity
+        env:
+          KEYSTORE_BASE64: ${{ secrets.IQONLI_1_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.IQONLI_1_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.IQONLI_1_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.IQONLI_1_KEY_ALIAS }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "$KEYSTORE_BASE64" ]; then exit 0; fi
+          test -n "$STORE_PASSWORD" && test -n "$KEY_PASSWORD" && test -n "$KEY_ALIAS"
+          KS_PATH="$RUNNER_TEMP/iqonli-1.jks"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KS_PATH"
+          keytool -list -keystore "$KS_PATH" -storepass:env STORE_PASSWORD -alias "$KEY_ALIAS" > /dev/null
+          {
+            echo "EZBPM_KEYSTORE=$KS_PATH"
+            echo "EZBPM_STORE_PASSWORD=$STORE_PASSWORD"
+            echo "EZBPM_KEY_PASSWORD=$KEY_PASSWORD"
+            echo "EZBPM_KEY_ALIAS=$KEY_ALIAS"
+          } >> "$GITHUB_ENV"
+
       - name: Generate temporary signing key
+        if: env.EZBPM_KEYSTORE == ''
         shell: bash
         run: |
           set -euo pipefail
           KS_PATH="$RUNNER_TEMP/ezbpm-temporary.jks"
           KS_PASS="$(openssl rand -hex 24)"
           KEY_PASS="$(openssl rand -hex 24)"
+          echo "EZBPM_KEY_ALIAS=ezbpm-temporary" >> "$GITHUB_ENV"
           echo "EZBPM_KEYSTORE=$KS_PATH" >> "$GITHUB_ENV"
           echo "EZBPM_STORE_PASSWORD=$KS_PASS" >> "$GITHUB_ENV"
           echo "EZBPM_KEY_PASSWORD=$KEY_PASS" >> "$GITHUB_ENV"
@@ -67,7 +91,7 @@ jobs:
           gradle --no-daemon --stacktrace clean assembleRelease \
             -PezbpmKeystore="$EZBPM_KEYSTORE" \
             -PezbpmStorePassword="$EZBPM_STORE_PASSWORD" \
-            -PezbpmKeyAlias="ezbpm-temporary" \
+            -PezbpmKeyAlias="$EZBPM_KEY_ALIAS" \
             -PezbpmKeyPassword="$EZBPM_KEY_PASSWORD"
 
       - name: Rename APK
@@ -92,4 +116,5 @@ jobs:
           files: "ezBPM-${{ github.run_number }}.apk"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
 

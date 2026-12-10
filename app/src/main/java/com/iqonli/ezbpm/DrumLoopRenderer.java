@@ -98,7 +98,10 @@ public final class DrumLoopRenderer {
             this.events = Collections.unmodifiableList(new ArrayList<>(events));
             this.timings = Collections.unmodifiableList(new ArrayList<>(timings));
             ArrayList<Integer> starts = new ArrayList<>();
-            for (Long start : vibrationStarts) starts.add((int) Math.floorMod(start, left.length));
+            for (Long start : vibrationStarts) {
+                int frame = (int) Math.floorMod(start, left.length);
+                if (!starts.contains(frame)) starts.add(frame);
+            }
             this.vibrationFrames = Collections.unmodifiableList(starts);
             this.masterGain = masterGain;
             this.scratch = new float[sampleCount][METER_WINDOW_FRAMES];
@@ -176,7 +179,6 @@ public final class DrumLoopRenderer {
             if (card == null) throw new IllegalArgumentException("Card " + (i + 1) + " is invalid");
             long start = cursor;
             if (card.play) {
-                if (card.samples.isEmpty()) throw new IllegalArgumentException("PLAY " + (i + 1) + " has no Samples");
                 HashSet<Integer> unique = new HashSet<>();
                 long longest = 0;
                 for (Integer slotValue : card.samples) {
@@ -285,3 +287,4 @@ public final class DrumLoopRenderer {
         }
     }
 }
+

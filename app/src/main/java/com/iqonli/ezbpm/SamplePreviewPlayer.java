@@ -46,6 +46,7 @@ public final class SamplePreviewPlayer {
     private final ErrorListener errorListener;
     private final Set<Session> sessions = ConcurrentHashMap.newKeySet();
     private final ArrayDeque<Track> idleTracks = new ArrayDeque<>();
+    private final java.util.Map<PcmSample, short[]> preparedPcm = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
     private boolean released, warming;
     private final boolean prewarmingEnabled;
 
@@ -163,7 +164,7 @@ public final class SamplePreviewPlayer {
             session.track = track;
             if (session.cancelled) return;
             if (!track.isInitialized()) throw new IllegalStateException("AudioTrack initialization failed");
-            short[] pcm = toStereo(sample);
+            short[] pcm = prepare(sample);
             writeAll(session, track, pcm);
             if (session.cancelled) return;
             track.play();
@@ -195,10 +196,15 @@ public final class SamplePreviewPlayer {
 
     private void writeAll(Session session, Track track, short[] pcm) throws InterruptedException {
         int offset = 0;
+        long deadline = runtime.elapsedRealtime() + 2000L;
         while (offset < pcm.length && !session.cancelled) {
             int written = track.write(pcm, offset, pcm.length - offset);
             if (written < 0) throw new IllegalStateException("AudioTrack.write returned " + written);
-            if (written == 0) runtime.sleep(1L);
+            if (written > pcm.length - offset) throw new IllegalStateException("Invalid PCM write count");
+            if (written == 0) {
+                if (runtime.elapsedRealtime() >= deadline) throw new IllegalStateException("Preview PCM write timed out");
+                runtime.sleep(1L);
+            }
             else offset += written;
         }
         if (!session.cancelled && offset != pcm.length) throw new IllegalStateException("Preview PCM write was incomplete");
@@ -211,6 +217,19 @@ public final class SamplePreviewPlayer {
                 && runtime.elapsedRealtime() < deadline) runtime.sleep(2L);
         if (!session.cancelled && track.playbackHeadFrames() < frames) {
             throw new IllegalStateException("AudioTrack playback head did not reach the end");
+        }
+    }
+
+    static boolean acceptsStaticState(int state) {
+        return state == AudioTrack.STATE_INITIALIZED || state == AudioTrack.STATE_NO_STATIC_DATA;
+    }
+
+    /** Weak keys let replaced Samples and their derived buffers be reclaimed together. */
+    private short[] prepare(PcmSample sample) {
+        synchronized (preparedPcm) {
+            short[] pcm = preparedPcm.get(sample);
+            if (pcm == null) { pcm = toStereo(sample); preparedPcm.put(sample, pcm); }
+            return pcm;
         }
     }
 
@@ -251,6 +270,7 @@ public final class SamplePreviewPlayer {
                             .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
                             .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
                     .setBufferSizeInBytes(Math.max(bufferBytes, minimum))
+                    .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
                     .setTransferMode(AudioTrack.MODE_STATIC)
                     .build();
             return new AndroidTrack(track);
@@ -260,10 +280,13 @@ public final class SamplePreviewPlayer {
     private static final class AndroidTrack implements Track {
         private final AudioTrack track;
         AndroidTrack(AudioTrack track) { this.track = track; }
-        @Override public boolean isInitialized() { return track.getState() == AudioTrack.STATE_INITIALIZED; }
+        @Override public boolean isInitialized() { return acceptsStaticState(track.getState()); }
         @Override public int capacityFrames() { return track.getBufferCapacityInFrames(); }
         @Override public int write(short[] data, int offset, int size) {
-            return track.write(data, offset, size, AudioTrack.WRITE_BLOCKING);
+            int written = track.write(data, offset, size, AudioTrack.WRITE_BLOCKING);
+            // Static writes always start at the beginning of the native buffer; retrying a short write would overwrite audio.
+            if (written >= 0 && written != size) throw new IllegalStateException("Incomplete static PCM write");
+            return written;
         }
         @Override public void play() { track.play(); }
         @Override public void stop() { track.stop(); }
@@ -277,3 +300,4 @@ public final class SamplePreviewPlayer {
         @Override public void sleep(long milliseconds) throws InterruptedException { Thread.sleep(milliseconds); }
     }
 }
+

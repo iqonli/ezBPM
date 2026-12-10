@@ -42,3 +42,23 @@ Android 节拍测速与循环鼓机，包名 `com.iqonli.ezbpm`。现有 UI 已�
 - 临时构建每次使用随机签名；不同构建之间安装时可能需要卸载旧版。
 
 手动验收项目见 [BACKEND_ACCEPTANCE.md](BACKEND_ACCEPTANCE.md)。连接 Android 设备或模拟器后，可运行 `python3 tools/ui-smoke.py` 做 UI 与播放状态冒烟检查。该脚本不能代替耳机/扬声器的实际听音验收。
+
+
+
+### Optional iqonli-1 signing
+
+The build workflow accepts `IQONLI_1_KEYSTORE_BASE64`, `IQONLI_1_STORE_PASSWORD`,
+`IQONLI_1_KEY_PASSWORD`, and `IQONLI_1_KEY_ALIAS` repository secrets. The first is
+base64 of the original keystore; alias must identify iqonli-1's existing key.
+Without the keystore secret, builds retain temporary signing. With it present,
+incomplete credentials fail the build rather than silently changing identity.
+No signing key is stored in source. Adding the secrets is deferred to the next round.
+
+### Current regression checks
+
+PLAY permits an empty Samples set (`play,await,~` for vibration only).
+Simultaneous vibration starts are merged into one CONFIRM pulse. Batch replacement
+only targets selected cards and validates prospective WAIT values before changing
+any card. Settings cache clearing preserves files and shared preferences containing
+Samples and Loop data. Device acceptance remains manual: overlapping previews,
+audible latency, haptic timing, native drag gestures, and high refresh rate visuals.

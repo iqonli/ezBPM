@@ -231,4 +231,13 @@ public class DrumLoopRendererTest {
         assertEquals(Integer.valueOf(0), loop.vibrationFrames().get(0));
     }
 
+    @Test public void simultaneousVibrationOnlyPlaysProduceOnePulse() {
+        DrumLoopRenderer.Card first = new DrumLoopRenderer.Card(1, true, Collections.emptyList(), false, true, null, null, null, null);
+        DrumLoopRenderer.Card second = new DrumLoopRenderer.Card(2, true, Collections.emptyList(), true, true, null, null, null, null);
+        DrumLoopRenderer.RenderedLoop loop = DrumLoopRenderer.render(Arrays.asList(first, second, waitMs("100", "1", "1")), bank(new float[]{.5f}));
+        assertEquals(Collections.singletonList(0), loop.vibrationFrames());
+        for (float value : loop.left) assertEquals(0f, value, 0f);
+        assertEquals(4800, loop.frameCount);
+    }
 }
+

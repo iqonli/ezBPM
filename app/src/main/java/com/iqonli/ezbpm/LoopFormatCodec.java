@@ -142,7 +142,7 @@ public final class LoopFormatCodec {
         return result;
     }
     private static void validateSamples(List<Integer> samples,int index){
-        if(samples==null||samples.isEmpty())throw itemError(index,"samples cannot be empty");
+        if(samples==null)throw itemError(index,"samples must be an array");
         HashSet<Integer> unique=new HashSet<>();
         for(Integer sample:samples){
             if(sample==null||sample<=0)throw itemError(index,"sample numbers must be positive integers");
@@ -166,9 +166,9 @@ public final class LoopFormatCodec {
                 if(!"await".equals(mode)&&!"block".equals(mode))throw lineError(i,"mode must be await or block");
                 String encoded=parts[2].trim();boolean vibration=encoded.endsWith("~");
                 if(vibration)encoded=encoded.substring(0,encoded.length()-1).trim();
-                if(encoded.isEmpty())throw lineError(i,"samples cannot be empty");
+
                 String[] numbers=encoded.split("\\+",-1);ArrayList<Integer> samples=new ArrayList<>();
-                for(String n:numbers){if(n.trim().isEmpty())throw lineError(i,"sample number cannot be empty");samples.add(integer(n.trim(),i,"sample"));}
+                if (!encoded.isEmpty()) for(String n:numbers){if(n.trim().isEmpty())throw lineError(i,"sample number cannot be empty");samples.add(integer(n.trim(),i,"sample"));}
                 validateSamples(samples,i);commands.add(Command.play(mode,samples,vibration));
             }else if("wait".equals(type)){
                 if(parts.length!=5)throw lineError(i,"WAIT requires type, value, unit, numerator and denominator");
@@ -521,3 +521,4 @@ public final class LoopFormatCodec {
         }
     }
 }
+

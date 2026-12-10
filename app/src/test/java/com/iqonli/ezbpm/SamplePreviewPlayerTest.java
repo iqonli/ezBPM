@@ -9,6 +9,12 @@ import java.util.function.BooleanSupplier;
 import static org.junit.Assert.*;
 
 public class SamplePreviewPlayerTest {
+    @Test public void staticTrackCanReceiveDataBeforeItIsReadyToPlay() {
+        assertTrue(SamplePreviewPlayer.acceptsStaticState(2));
+        assertTrue(SamplePreviewPlayer.acceptsStaticState(1));
+        assertFalse(SamplePreviewPlayer.acceptsStaticState(0));
+    }
+
     private static class FakeTrack implements SamplePreviewPlayer.Track {
         final AtomicInteger written = new AtomicInteger();
         volatile boolean started, stopped, released, writtenBeforeStart, allowComplete;
@@ -112,3 +118,4 @@ public class SamplePreviewPlayerTest {
         finally{player.release();}
     }
 }
+

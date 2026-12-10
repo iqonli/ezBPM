@@ -122,6 +122,8 @@ public class TapTempoEngineTest {
         assertEquals(120, engine.scaleBpm(2), .001);
         assertEquals(0, engine.tap(500000).intervalCount);
         assertFalse(Double.isFinite(engine.getBpm()));
+        engine.tap(500500);
+        assertEquals(120, engine.tap(501000).bpm, .001);
     }
 
     @Test public void restoredReadoutCanBeScaledAndExplicitResetStillClearsIt() {

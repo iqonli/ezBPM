@@ -49,10 +49,10 @@ public final class TapTempoEngine {
     public synchronized void setMode(Mode newMode) {
         if (newMode == null) throw new IllegalArgumentException("Mode is required");
         if (mode != newMode) {
-            double previous = getBpm();
+            double previous = bpm, previousMultiplier = multiplier;
             mode = newMode;
             reset();
-            bpm = previous;
+            bpm = previous; multiplier = previousMultiplier;
         }
     }
 

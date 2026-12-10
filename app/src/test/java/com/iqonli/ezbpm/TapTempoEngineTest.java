@@ -112,26 +112,28 @@ public class TapTempoEngineTest {
         assertEquals(15, engine.tap(12000).bpm, .001);
     }
 
-    @Test public void modeSwitchRetainsScaledReadoutUntilNextTap() {
+    @Test public void modeSwitchRetainsOnlyTheUnscaledReadoutUntilNextTap() {
         TapTempoEngine engine = new TapTempoEngine();
-        engine.tap(0); engine.tap(500); engine.tap(1000); engine.scaleBpm(.5);
+        engine.tap(0); engine.tap(500); engine.tap(1000);
+        assertEquals(120.0, engine.getBpm(), 0.001);
         engine.setMode(TapTempoEngine.Mode.SWING);
-        assertEquals(60, engine.getBpm(), .001);
+        assertEquals(120.0, engine.getBpm(), 0.001);
         engine.setMode(TapTempoEngine.Mode.NORMAL);
-        assertEquals(60, engine.getBpm(), .001);
-        assertEquals(120, engine.scaleBpm(2), .001);
+        assertEquals(120.0, engine.getBpm(), 0.001);
         assertEquals(0, engine.tap(500000).intervalCount);
         assertFalse(Double.isFinite(engine.getBpm()));
         engine.tap(500500);
-        assertEquals(120, engine.tap(501000).bpm, .001);
+        assertEquals(120.0, engine.tap(501000).bpm, 0.001);
     }
 
-    @Test public void restoredReadoutCanBeScaledAndExplicitResetStillClearsIt() {
-        TapTempoEngine engine = new TapTempoEngine(); engine.restoreReadout(123.45);
-        assertEquals(246.9, engine.scaleBpm(2), .001);
+    @Test public void restoredReadoutRemainsUnscaledAndExplicitResetClearsIt() {
+        TapTempoEngine engine = new TapTempoEngine();
+        engine.restoreReadout(123.45);
+        assertEquals(123.45, engine.getBpm(), 0.001);
         engine.setMode(TapTempoEngine.Mode.SWING);
-        assertEquals(246.9, engine.getBpm(), .001);
-        engine.reset(); assertFalse(Double.isFinite(engine.getBpm()));
+        assertEquals(123.45, engine.getBpm(), 0.001);
+        engine.reset();
+        assertFalse(Double.isFinite(engine.getBpm()));
     }
 
     @Test public void swingCombinesLongAndShortSubdivisionsAsOneBeat() {
@@ -171,12 +173,6 @@ public class TapTempoEngineTest {
         TapTempoEngine e=new TapTempoEngine();e.setMode(TapTempoEngine.Mode.SWING);
         e.tap(0);e.tap(259);e.tap(345);e.tap(604);
         assertEquals(60000.0/345,e.tap(690).bpm,.001);
-    }
-    @Test public void scalingSurvivesSubsequentTapsAndResetClearsIt() {
-        TapTempoEngine e=new TapTempoEngine();e.tap(0);e.tap(500);e.tap(1000);
-        assertEquals(60,e.scaleBpm(.5),.001);assertEquals(60,e.tap(1500).bpm,.001);
-        assertEquals(120,e.scaleBpm(2),.001);
-        e.reset();e.tap(2000);e.tap(2500);assertEquals(120,e.tap(3000).bpm,.001);
     }
     @Test public void duplicateTimestampDoesNotEraseStableEstimate() {
         TapTempoEngine e=new TapTempoEngine();e.tap(0);e.tap(500);e.tap(1000);

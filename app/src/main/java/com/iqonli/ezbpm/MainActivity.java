@@ -95,6 +95,7 @@ public class MainActivity extends Activity {
     private final android.content.SharedPreferences.OnSharedPreferenceChangeListener volumeListener = this::onVolumesChanged;
     private int importing = -1, taps;
     private Double stableBpm;
+    private Double displayBpm;
     private FrameLayout pageHost;
     private LinearLayout root;
     private TextView[] tabs = new TextView[2];
@@ -232,6 +233,8 @@ public class MainActivity extends Activity {
             importing = state.getInt("importing", -1);
             nextId = state.getLong("nextId", 1L);
             if (state.containsKey("bpm")) stableBpm = state.getDouble("bpm");
+            displayBpm = state.containsKey("displayBpm")
+                    ? state.getDouble("displayBpm") : stableBpm;
             String[] savedSamples = state.getStringArray("samples");
             if (savedSamples != null) { resizeSampleBank(savedSamples.length); System.arraycopy(savedSamples, 0, samples, 0, savedSamples.length); }
             String[] savedUris = state.getStringArray("sampleUris");
@@ -246,6 +249,7 @@ public class MainActivity extends Activity {
             waitMemory = savedWaitMemory == null ? null : CardItem.restore(savedWaitMemory);
         }
         tempoEngine.setMode(swing ? TapTempoEngine.Mode.SWING : TapTempoEngine.Mode.NORMAL);
+        if (displayBpm == null) displayBpm = stableBpm;
         if (stableBpm != null) tempoEngine.restoreReadout(stableBpm);
         getWindow().setStatusBarColor(BLUE);
         getWindow().setNavigationBarColor(BLUE);
@@ -269,6 +273,7 @@ public class MainActivity extends Activity {
         out.putStringArray("sampleUris", sampleUris);
         out.putBooleanArray("sampleBuiltIn", sampleBuiltIn);
         if (stableBpm != null) out.putDouble("bpm", stableBpm);
+        if (displayBpm != null) out.putDouble("displayBpm", displayBpm);
         ArrayList<Bundle> saved = new ArrayList<>(); for (CardItem c : cards) saved.add(c.save());
         out.putParcelableArrayList("cards", saved);
         if (playMemory != null) out.putBundle("playMemory", playMemory.save());
@@ -372,7 +377,7 @@ public class MainActivity extends Activity {
         tapSurface.setContentDescription("点击测速区域");
         pageHost.addView(tapSurface, new FrameLayout.LayoutParams(-1, -1));
         LinearLayout center = column(); center.setGravity(Gravity.CENTER);
-        tapValue = label(stableBpm == null ? "TAP" : format(stableBpm), 88, FG);
+        tapValue = label(displayBpm == null ? "TAP" : format(displayBpm), 88, FG);
         tapValue.setTypeface(Typeface.create("sans-serif-light", 0)); tapValue.setGravity(Gravity.CENTER);
         tapValue.setAutoSizeTextTypeUniformWithConfiguration(32, 88, 1, TypedValue.COMPLEX_UNIT_SP);
         center.addView(tapValue, lp(-1, compact() ? 80 : 116));
@@ -409,15 +414,31 @@ public class MainActivity extends Activity {
         installHaptics(half, HAPTIC_ACTION); installHaptics(twice, HAPTIC_ACTION);
         first.removeView(mode);first.removeView(reset);
         first.addView(half,lp(0,48,1));first.addView(twice,lp(0,48,1));first.addView(mode,lp(0,48,1.5f));first.addView(reset,lp(0,48,1));
-        half.setOnClickListener(v -> { if (stableBpm != null) setTapResult(tempoEngine.scaleBpm(.5)); });
-        twice.setOnClickListener(v -> { if (stableBpm != null) setTapResult(tempoEngine.scaleBpm(2)); });
+        half.setOnClickListener(v -> applyDisplayScale(0.5));
+        twice.setOnClickListener(v -> applyDisplayScale(2.0));
         FrameLayout.LayoutParams d = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
         d.setMargins(dp(20), 0, dp(20), dp(20)); tapSurface.addView(dock, d);
     }
 
     public void setTapResult(Double bpm) {
         stableBpm = bpm != null && Double.isFinite(bpm) && bpm > 0 ? bpm : null;
-        if (tapValue != null) tapValue.setText(stableBpm == null ? "TAP" : format(stableBpm));
+        // Every new TAP result replaces any temporary display scaling with the engine's 1x BPM.
+        displayBpm = stableBpm;
+        refreshTapValue();
+    }
+
+    private void applyDisplayScale(double factor) {
+        if (displayBpm == null) return;
+        double scaled = displayBpm * factor;
+        if (!Double.isFinite(scaled) || scaled <= 0) return;
+        displayBpm = scaled;
+        refreshTapValue();
+    }
+
+    private void refreshTapValue() {
+        if (tapValue != null) {
+            tapValue.setText(displayBpm == null ? "TAP" : format(displayBpm));
+        }
     }
 
     private class BeatMarks extends View {

@@ -79,8 +79,42 @@ public final class BackendInstrumentation extends Instrumentation {
             sendPointerSync(up);up.recycle();
             if(i<2)Thread.sleep(500);
         }
-        runOnMainSync(()->{Double bpm=(Double)field(activity,"stableBpm");check(bpm!=null&&bpm>=100&&bpm<=130,"TAP touch tempo: "+bpm);});
-        Thread.sleep(3200);runOnMainSync(()->check(field(activity,"stableBpm")==null,"idle TAP did not clear"));
+        runOnMainSync(()->{
+            Double bpm=(Double)field(activity,"stableBpm");
+            check(bpm!=null&&bpm>=100&&bpm<=130,"TAP touch tempo: "+bpm);
+            check(Math.abs((Double)field(activity,"displayBpm")-bpm)<0.001,
+                    "initial display differs from raw 1x BPM");
+            View twice=findTextView(activity.getWindow().getDecorView(),"× 2");
+            View half=findTextView(activity.getWindow().getDecorView(),"× 0.5");
+            check(twice!=null&&half!=null,"display scale controls missing");
+            twice.performClick();
+            check(Math.abs((Double)field(activity,"displayBpm")-bpm*2)<0.001,
+                    "×2 did not scale the displayed BPM");
+            twice.performClick();
+            check(Math.abs((Double)field(activity,"displayBpm")-bpm*4)<0.001,
+                    "repeated ×2 did not compound on the display value");
+            half.performClick();
+            check(Math.abs((Double)field(activity,"displayBpm")-bpm*2)<0.001,
+                    "×0.5 did not scale the current display value");
+            check(Math.abs((Double)field(activity,"stableBpm")-bpm)<0.001,
+                    "display scaling modified the raw engine result");
+        });
+        Thread.sleep(500);
+        runOnMainSync(()->{
+            View surface=findDescription(activity.getWindow().getDecorView(),"点击测速区域");
+            check(surface!=null,"TAP surface missing for 1x reset check");
+            surface.performClick();
+            Double raw=(Double)field(activity,"stableBpm");
+            Double shown=(Double)field(activity,"displayBpm");
+            check(raw!=null&&shown!=null&&Math.abs(shown-raw)<0.001,
+                    "next TAP did not restore the unscaled BPM");
+        });
+        Thread.sleep(3200);
+        runOnMainSync(()->{
+            Double bpm=(Double)field(activity,"stableBpm");
+            check(bpm!=null&&bpm>=100&&bpm<=130,
+                    "idle period unexpectedly cleared the TAP readout: "+bpm);
+        });
     }
 
     private Object member(Object target,String name) {
@@ -94,6 +128,17 @@ public final class BackendInstrumentation extends Instrumentation {
     private Object invokeArg(MainActivity activity,String name,Class<?> parameter,Object value) {
         try{java.lang.reflect.Method m=MainActivity.class.getDeclaredMethod(name,parameter);m.setAccessible(true);return m.invoke(activity,value);}
         catch(ReflectiveOperationException error){throw new IllegalStateException(error);}
+    }
+    private View findTextView(View root,String text) {
+        if(root instanceof TextView && text.contentEquals(((TextView)root).getText()))return root;
+        if(root instanceof ViewGroup){
+            ViewGroup group=(ViewGroup)root;
+            for(int i=0;i<group.getChildCount();i++){
+                View found=findTextView(group.getChildAt(i),text);
+                if(found!=null)return found;
+            }
+        }
+        return null;
     }
     private View findDescription(View root,String description) {
         if(description.equals(root.getContentDescription()))return root;

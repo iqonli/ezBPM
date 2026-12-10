@@ -18,7 +18,6 @@ public final class TapTempoEngine {
     private long lastTapMs = Long.MIN_VALUE;
     private int acceptedTaps;
     private double bpm = Double.NaN;
-    private double multiplier = 1.0;
     private final ArrayDeque<Double> normalIntervals = new ArrayDeque<>();
     private final ArrayDeque<Double> swingBeatLengths = new ArrayDeque<>();
     private Double pendingSwingInterval;
@@ -49,10 +48,10 @@ public final class TapTempoEngine {
     public synchronized void setMode(Mode newMode) {
         if (newMode == null) throw new IllegalArgumentException("Mode is required");
         if (mode != newMode) {
-            double previous = bpm, previousMultiplier = multiplier;
+            double previous = bpm;
             mode = newMode;
             reset();
-            bpm = previous; multiplier = previousMultiplier;
+            bpm = previous;
         }
     }
 
@@ -62,7 +61,7 @@ public final class TapTempoEngine {
 
     public synchronized void reset() {
         lastTapMs = Long.MIN_VALUE;
-        acceptedTaps = 0; multiplier = 1.0;
+        acceptedTaps = 0;
         clearMeasurements();
     }
 
@@ -77,16 +76,9 @@ public final class TapTempoEngine {
     }
 
     public synchronized double getBpm() {
-        return bpm * multiplier;
+        return bpm;
     }
 
-    public synchronized double scaleBpm(double factor) {
-        double scaled = multiplier * factor;
-        if (!Double.isFinite(factor) || factor <= 0 || !Double.isFinite(scaled) || scaled <= 0 || (Double.isFinite(bpm) && !Double.isFinite(bpm * scaled)))
-            throw new IllegalArgumentException("Tempo multiplier is invalid");
-        multiplier = scaled;
-        return getBpm();
-    }
 
     private boolean addNormalInterval(double interval) {
         boolean changed = !normalIntervals.isEmpty()
@@ -132,7 +124,7 @@ public final class TapTempoEngine {
         int intervals = mode == Mode.NORMAL
                 ? normalIntervals.size()
                 : swingBeatLengths.size() * 2 + (pendingSwingInterval == null ? 0 : 1);
-        return new Result(mode, bpm * multiplier, acceptedTaps, intervals, tempoReset);
+        return new Result(mode, bpm, acceptedTaps, intervals, tempoReset);
     }
 
     private static boolean deviates(double value, double baseline, double threshold) {

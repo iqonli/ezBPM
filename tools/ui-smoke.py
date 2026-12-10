@@ -100,8 +100,22 @@ time.sleep(2)
 assert find_text("TAP") is not None
 screenshot("01-tap")
 
-# Timed TAP input and idle expiry are checked by BackendInstrumentation.
-# UIAutomator waits for accessibility idle; its dump can outlast the 3s tempo expiry.
+# Display scaling compounds on the visible value only; the next TAP restores raw 1x.
+tap_desc("点击测速区域", 0.0)
+time.sleep(0.5)
+tap_desc("点击测速区域", 0.0)
+time.sleep(0.5)
+tap_desc("点击测速区域", 0.0)
+wait_text("120.00")
+tap_text("× 2")
+wait_text("240.00")
+tap_text("× 2")
+wait_text("480.00")
+tap_text("× 0.5")
+wait_text("240.00")
+time.sleep(0.5)
+tap_desc("点击测速区域")
+wait_text("120.00")
 tap_text("Reset")
 wait_text("TAP")
 tap_text("Normal")

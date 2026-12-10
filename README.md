@@ -6,7 +6,7 @@ Android Tap Tempo 与卡片式 Loop 鼓机。包名 `com.iqonli.ezbpm`，版本 
 
 ## Tap Tempo
 
-Normal 使用最近最多 16 个有效间隔的算术平均值计算 BPM；Swing 将相邻长短间隔配为一拍，计算最近最多 16 个拍长的平均值。节奏突变检测使用中位数基准，偏差超过 20% 重新采样；没有停止超时限制，最后读数在下一次 TAP 前保留，切换 Normal/Swing 也保留。支持 ×0.5、×2、Reset，TAP 使用 CONFIRM 触感。
+Normal 使用最近最多 16 个有效间隔的算术平均值计算 BPM；Swing 将相邻长短间隔配为一拍，计算最近最多 16 个拍长的平均值。节奏突变检测使用中位数基准，偏差超过 20% 重新采样；没有停止超时限制，最后读数在下一次 TAP 前保留，切换 Normal/Swing 也保留。×0.5、×2 只对首页当前显示值连续生效，不改变测速引擎的原始 BPM；下一次 TAP 会用新测速结果恢复 1x。Reset 清除读数，TAP 使用 CONFIRM 触感。
 
 ## Loop
 

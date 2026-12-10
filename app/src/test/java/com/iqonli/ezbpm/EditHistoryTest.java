@@ -41,4 +41,12 @@ public class EditHistoryTest {
         assertEquals(Arrays.asList(0, 2), restored.cards().get(0).samples());
         assertEquals(1, history.redo().cards().size());
     }
+    @Test public void equivalentLoopEditorContentDoesNotRequireNewIdentities() {
+        MainActivity.CardItem first = new MainActivity.CardItem(1, true);
+        MainActivity.CardItem parsed = new MainActivity.CardItem(100, true);
+        assertTrue(LoopSnapshot.Card.capture(first).sameContent(LoopSnapshot.Card.capture(parsed)));
+        assertNotEquals(LoopSnapshot.Card.capture(first), LoopSnapshot.Card.capture(parsed));
+        parsed.vibration = true;
+        assertFalse(LoopSnapshot.Card.capture(first).sameContent(LoopSnapshot.Card.capture(parsed)));
+    }
 }

@@ -11,6 +11,12 @@ record LoopSnapshot(List<LoopSnapshot.Card> cards, Card playMemory, Card waitMem
             return item == null ? null : new Card(item.id, item.play, item.samples, item.block, item.vibration,
                     item.unit, item.value, item.numerator, item.denominator);
         }
+        boolean sameContent(Card other) {
+            if (other == null) return false;
+            return new Card(0, play, samples, block, vibration, unit, value, numerator, denominator)
+                    .equals(new Card(0, other.play, other.samples, other.block, other.vibration,
+                            other.unit, other.value, other.numerator, other.denominator));
+        }
         MainActivity.CardItem restore() {
             MainActivity.CardItem item = new MainActivity.CardItem(id, play);
             item.samples = new ArrayList<>(samples); item.block = block; item.vibration = vibration;

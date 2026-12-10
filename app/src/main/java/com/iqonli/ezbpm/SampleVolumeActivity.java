@@ -22,6 +22,7 @@ public final class SampleVolumeActivity extends Activity {
     private final java.util.concurrent.atomic.AtomicReferenceArray<PcmSample> samples = new java.util.concurrent.atomic.AtomicReferenceArray<>(8);
     private SamplePreviewPlayer preview;
     private int[] volumes;
+    private boolean resumed;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state); setTitle("Samples音量");
@@ -72,7 +73,7 @@ public final class SampleVolumeActivity extends Activity {
         loader.execute(() -> {
             try {
                 PcmSample sample = load(slot);
-                runOnUiThread(() -> { if (!isFinishing() && !isDestroyed()) preview.play(sample, volumes[slot] / 100f); });
+                runOnUiThread(() -> { if (resumed && !isFinishing() && !isDestroyed()) preview.play(sample, volumes[slot] / 100f); });
             } catch (Exception failure) {
                 runOnUiThread(() -> { if (!isFinishing() && !isDestroyed())
                     Toast.makeText(this, "试听失败：" + failure.getMessage(), Toast.LENGTH_LONG).show(); });
@@ -127,6 +128,7 @@ public final class SampleVolumeActivity extends Activity {
         FocusLayout.clearOutside(getWindow().getDecorView(), event);
         return super.dispatchTouchEvent(event);
     }
-    @Override protected void onPause() { preview.stop(); super.onPause(); }
+    @Override protected void onResume() { super.onResume(); resumed = true; }
+    @Override protected void onPause() { resumed = false; preview.stop(); super.onPause(); }
     @Override protected void onDestroy() { loader.shutdownNow(); preview.release(); super.onDestroy(); }
 }

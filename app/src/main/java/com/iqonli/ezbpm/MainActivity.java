@@ -2344,6 +2344,13 @@ public class MainActivity extends Activity {
                     }
                     staged.add(item);
                 }
+                boolean unchanged = cards.size() == staged.size();
+                for (int i = 0; unchanged && i < cards.size(); i++)
+                    unchanged = LoopSnapshot.Card.capture(cards.get(i)).sameContent(LoopSnapshot.Card.capture(staged.get(i)));
+                if (unchanged) {
+                    getPreferences(MODE_PRIVATE).edit().putString("loop_editor_format", parsed.format.name()).apply();
+                    dialog.dismiss(); return;
+                }
                 CardItem lastPlay = null, lastWait = null;
                 for (CardItem item : staged) {
                     if (item.play) lastPlay = item;

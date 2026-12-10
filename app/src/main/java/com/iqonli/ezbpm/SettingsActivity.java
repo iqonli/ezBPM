@@ -57,16 +57,13 @@ public final class SettingsActivity extends Activity {
         usage = new TextView(this); usage.setText("…"); usage.setTextSize(16);
         usage.setPadding(dp(24), dp(12), dp(24), dp(12));
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle("存储空间").setView(usage)
-                .setPositiveButton("清理缓存", null).create();
+                .setPositiveButton("清除缓存", null).create();
         dialog.setOnDismissListener(ignored -> { if (storageDialog == dialog) storageDialog = null; });
         storageDialog = dialog;
         dialog.show(); clear = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
         clear.setOnClickListener(v -> {
             feedback(v);
-            new AlertDialog.Builder(this).setTitle("清理缓存？")
-                    .setMessage("保留Loop和已导入的Samples。")
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .setPositiveButton("清理", (confirmation, which) -> scan(true)).show();
+            scan(true);
         });
         scan(false);
     }

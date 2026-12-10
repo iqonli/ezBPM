@@ -13,7 +13,6 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
-import android.widget.Toast;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -29,7 +28,7 @@ public final class SampleVolumeActivity extends Activity {
         if (getActionBar() != null) getActionBar().setDisplayHomeAsUpEnabled(true);
         volumes = SampleVolumes.read(this);
         preview = new SamplePreviewPlayer(message -> runOnUiThread(() -> {
-            if (!isFinishing() && !isDestroyed()) Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+            if (!isFinishing() && !isDestroyed()) ToastMessages.show(this, message, Toast.LENGTH_LONG);
         }));
         FocusLayout body = new FocusLayout(this); body.setPadding(dp(12), dp(8), dp(12), dp(16));
         for (int i = 0; i < 8; i++) {
@@ -76,7 +75,7 @@ public final class SampleVolumeActivity extends Activity {
                 runOnUiThread(() -> { if (resumed && !isFinishing() && !isDestroyed()) preview.play(sample, volumes[slot] / 100f); });
             } catch (Exception failure) {
                 runOnUiThread(() -> { if (!isFinishing() && !isDestroyed())
-                    Toast.makeText(this, "试听失败：" + failure.getMessage(), Toast.LENGTH_LONG).show(); });
+                    ToastMessages.show(this, "试听失败：" + failure.getMessage(), Toast.LENGTH_LONG); });
             }
         });
     }

@@ -74,13 +74,13 @@ jobs:
             -PezbpmKeyPassword="$EZBPM_KEY_PASSWORD"
 
       - name: Rename APK
-        run: cp app/build/outputs/apk/release/app-release.apk "ezBPM-1.0.1.apk"
+        run: cp app/build/outputs/apk/release/app-release.apk "ezBPM-1.0.2.apk"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: ezBPM-apk
-          path: "ezBPM-1.0.1.apk"
+          path: "ezBPM-1.0.2.apk"
           if-no-files-found: error
           retention-days: 14
 
@@ -88,22 +88,22 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs ezBPM-1.0.1.apk
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging ezBPM-1.0.1.apk > "$RUNNER_TEMP/package-info.txt"
-          head -n 1 "$RUNNER_TEMP/package-info.txt" | grep "versionCode='2'" | grep "versionName='1.0.1'"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs ezBPM-1.0.2.apk
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging ezBPM-1.0.2.apk > "$RUNNER_TEMP/package-info.txt"
+          head -n 1 "$RUNNER_TEMP/package-info.txt" | grep "versionCode='3'" | grep "versionName='1.0.2'"
 
-      - name: Publish ezBPM 1.0.1
+      - name: Publish ezBPM 1.0.2
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: "1.0.1"
-          name: "ezBPM 1.0.1"
+          tag_name: "1.0.2"
+          name: "ezBPM 1.0.2"
           target_commitish: "${{ github.sha }}"
           fail_on_unmatched_files: true
           prerelease: false
           make_latest: true
           draft: false
           generate_release_notes: false
-          body: "ezBPM 1.0.1 — Tap Tempo and Loop. Signed with iqonli-1."
-          files: "ezBPM-1.0.1.apk"
+          body: "ezBPM 1.0.2 — UI polish and cache controls. Signed with iqonli-1."
+          files: "ezBPM-1.0.2.apk"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

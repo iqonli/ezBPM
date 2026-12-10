@@ -49,7 +49,6 @@ import android.widget.LinearLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.TextView;
 import android.widget.Switch;
-import android.widget.Toast;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -198,7 +197,7 @@ public class MainActivity extends Activity {
         pcmSamples = new PcmSample[8];
         previewPlayer = new SamplePreviewPlayer(message -> mainHandler.post(() -> {
             if (!isFinishing() && !isDestroyed()) {
-                Toast.makeText(this, "试听失败：" + message, Toast.LENGTH_LONG).show();
+                ToastMessages.show(this, "试听失败：" + message, Toast.LENGTH_LONG);
             }
         }));
         tempoEngine = new TapTempoEngine();
@@ -211,7 +210,7 @@ public class MainActivity extends Activity {
             if (hotRenderTask != null) mainHandler.removeCallbacks(hotRenderTask);
             hotRenderTask = null;
             updatePlayback();
-            Toast.makeText(this, "播放失败：" + message, Toast.LENGTH_LONG).show();
+            ToastMessages.show(this, "播放失败：" + message, Toast.LENGTH_LONG);
         }));
 
         if (state == null) {
@@ -317,7 +316,7 @@ public class MainActivity extends Activity {
         loopEditorButton.setImageResource(R.drawable.ic_edit);
         loopEditorButton.setPadding(dp(12), dp(12), dp(12), dp(12));
         loopEditorButton.setImageTintList(ColorStateList.valueOf(BLUE));
-        loopEditorButton.setBackgroundResource(selectable());
+        loopEditorButton.setBackgroundResource(selectableBorderless());
         loopEditorButton.setContentDescription("编辑Loop");
         installHaptics(loopEditorButton, HAPTIC_ACTION);
         loopEditorButton.setOnClickListener(v -> showLoopEditor());
@@ -326,7 +325,7 @@ public class MainActivity extends Activity {
         settings.setImageResource(R.drawable.ic_settings);
         settings.setPadding(dp(12), dp(12), dp(12), dp(12));
         settings.setImageTintList(ColorStateList.valueOf(BLUE));
-        settings.setBackgroundResource(selectable());
+        settings.setBackgroundResource(selectableBorderless());
         settings.setContentDescription("设置");
         installHaptics(settings, HAPTIC_ACTION);
         settings.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
@@ -613,7 +612,7 @@ public class MainActivity extends Activity {
                             candidate.unit, candidate.value, candidate.numerator, candidate.denominator));
                 }
             } catch (IllegalArgumentException invalid) {
-                Toast.makeText(this, invalid.getMessage(), Toast.LENGTH_LONG).show();
+                ToastMessages.show(this, invalid.getMessage(), Toast.LENGTH_LONG);
                 return;
             }
             int matched = 0, changed = 0;
@@ -623,7 +622,7 @@ public class MainActivity extends Activity {
                 if (applyBatchReplacement(card, replacement)) { changed++; rememberCard(card); }
             }
             if (matched == 0) {
-                Toast.makeText(this, "没有匹配的已选卡片", Toast.LENGTH_SHORT).show();
+                ToastMessages.show(this, "没有匹配的已选卡片", Toast.LENGTH_SHORT);
                 return;
             }
             adapter.notifyDataSetChanged();
@@ -860,7 +859,11 @@ public class MainActivity extends Activity {
             playIcon(playButton);
         }
         if (renderButton != null) renderButton.setEnabled(!playing);
-        if (loopEditorButton != null) loopEditorButton.setEnabled(editable());
+        if (loopEditorButton != null) {
+            boolean canEdit = editable();
+            loopEditorButton.setEnabled(canEdit);
+            loopEditorButton.setAlpha(canEdit ? 1f : .38f);
+        }
         updateSampleButtonInteraction();
         updateFab();
         if (adapter != null && !(getCurrentFocus() instanceof EditText)) adapter.notifyDataSetChanged();
@@ -1283,7 +1286,7 @@ public class MainActivity extends Activity {
         if (previewPlayer == null || slot < 0 || slot >= pcmSamples.length) return;
         PcmSample sample = pcmSamples[slot];
         if (sample != null) previewPlayer.play(sample, SampleVolumes.read(this)[slot] / 100f);
-        else Toast.makeText(this, "Sample仍在载入", Toast.LENGTH_SHORT).show();
+        else ToastMessages.show(this, "Sample仍在载入", Toast.LENGTH_SHORT);
     }
 
     private void buildWait(LinearLayout card, CardItem item) {
@@ -1445,12 +1448,12 @@ public class MainActivity extends Activity {
                 }
                 if (loaded == null) {
                     pcmSamples[index] = BuiltInSamples.create(index);
-                    Toast.makeText(this, "恢复原始Sample失败：" + errorMessage, Toast.LENGTH_LONG).show();
+                    ToastMessages.show(this, "恢复原始Sample失败：" + errorMessage, Toast.LENGTH_LONG);
                 } else {
                     pcmSamples[index] = loaded;
                     sampleSourceFiles[index] = original;
                     updateSampleDescriptions();
-                    Toast.makeText(this, "Sample " + (index + 1) + " 已恢复原始采样", Toast.LENGTH_SHORT).show();
+                    ToastMessages.show(this, "Sample " + (index + 1) + " 已恢复原始采样", Toast.LENGTH_SHORT);
                 }
                 saveProjectNow();
                 scheduleHotRender();
@@ -1609,7 +1612,7 @@ public class MainActivity extends Activity {
                 sampleJobs--;
                 if (token != currentSampleGeneration(slot)) { samplesSettled(); return; }
                 if (loaded == null) {
-                    Toast.makeText(this, "音频导入失败：" + errorMessage, Toast.LENGTH_LONG).show();
+                    ToastMessages.show(this, "音频导入失败：" + errorMessage, Toast.LENGTH_LONG);
                     samplesSettled(); return;
                 }
                 pcmSamples[slot] = loaded;
@@ -1622,7 +1625,7 @@ public class MainActivity extends Activity {
                 scheduleHotRender();
                 String message = "已载入Sample " + (slot + 1);
                 if (loaded.truncated) message += "（已截取前 15 秒）";
-                Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+                ToastMessages.show(this, message, Toast.LENGTH_SHORT);
                 samplesSettled();
             });
         });
@@ -1710,16 +1713,13 @@ public class MainActivity extends Activity {
                             sampleSourceFiles[index] = null;
                         }
                         if (loaded.truncated) {
-                            Toast.makeText(this, "Sample " + (index + 1) + " 已截取前 15 秒",
-                                    Toast.LENGTH_SHORT).show();
+                            ToastMessages.show(this, "Sample " + (index + 1) + " 已截取前 15 秒", Toast.LENGTH_SHORT);
                         }
                         if (errorMessage != null && restoredBuiltIn && original == null) {
-                            Toast.makeText(this, "原始采样载入失败，暂用合成Sample：" + errorMessage,
-                                    Toast.LENGTH_LONG).show();
+                            ToastMessages.show(this, "原始采样载入失败，暂用合成Sample：" + errorMessage, Toast.LENGTH_LONG);
                         }
                     } else if (errorMessage != null) {
-                        Toast.makeText(this, "Sample " + (index + 1) + " 载入失败：" + errorMessage,
-                                Toast.LENGTH_LONG).show();
+                        ToastMessages.show(this, "Sample " + (index + 1) + " 载入失败：" + errorMessage, Toast.LENGTH_LONG);
                     }
                     updateSampleDescriptions();
                     scheduleHotRender();
@@ -1860,7 +1860,7 @@ public class MainActivity extends Activity {
             project.put("cards", savedCards);
             ProjectStore.save(this, project.toString());
         } catch (Exception ignored) {
-            Toast.makeText(this, "工程保存失败", Toast.LENGTH_SHORT).show();
+            ToastMessages.show(this, "工程保存失败", Toast.LENGTH_SHORT);
         }
     }
 
@@ -1882,7 +1882,7 @@ public class MainActivity extends Activity {
 
     private ImageButton headerButton(int icon, String description, View.OnClickListener action) {
         ImageButton button = new ImageButton(this); button.setImageResource(icon);
-        button.setImageTintList(ColorStateList.valueOf(BLUE)); button.setBackgroundResource(selectable());
+        button.setImageTintList(ColorStateList.valueOf(BLUE)); button.setBackgroundResource(selectableBorderless());
         button.setPadding(dp(12), dp(12), dp(12), dp(12)); button.setContentDescription(description);
         installHaptics(button, HAPTIC_ACTION); button.setOnClickListener(action); return button;
     }
@@ -2052,7 +2052,7 @@ public class MainActivity extends Activity {
                         playing = false;
                         updatePlayback();
                     }
-                    if (startWhenReady) Toast.makeText(this, "无法渲染循环：" + errorMessage, Toast.LENGTH_LONG).show();
+                    if (startWhenReady) ToastMessages.show(this, "无法渲染循环：" + errorMessage, Toast.LENGTH_LONG);
                     return;
                 }
                 if (startWhenReady) {
@@ -2063,7 +2063,7 @@ public class MainActivity extends Activity {
                     } catch (RuntimeException error) {
                         playing = false;
                         updatePlayback();
-                        Toast.makeText(this, "无法启动音频：" + error.getMessage(), Toast.LENGTH_LONG).show();
+                        ToastMessages.show(this, "无法启动音频：" + error.getMessage(), Toast.LENGTH_LONG);
                     }
                 } else if (loopPlayer.isRunning()) {
                     loopPlayer.updateLoop(result);
@@ -2136,6 +2136,7 @@ public class MainActivity extends Activity {
     private GradientDrawable shape(int color, int radius) { GradientDrawable d = new GradientDrawable(); d.setColor(color); d.setCornerRadius(dp(radius)); return d; }
     private void divider(LinearLayout parent) { View line = new View(this); line.setBackgroundColor(LINE); parent.addView(line, lp(-1, 1)); }
     private int selectable() { TypedValue v = new TypedValue(); getTheme().resolveAttribute(android.R.attr.selectableItemBackground, v, true); return v.resourceId; }
+    private int selectableBorderless() { TypedValue v = new TypedValue(); getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, v, true); return v.resourceId; }
     private EditText input(String value, String description) {
         EditText e = new EditText(this); e.setSingleLine(true); e.setText(value); e.setTextSize(16); e.setTextColor(FG);
         e.setGravity(Gravity.CENTER); e.setPadding(dp(3), 0, dp(3), 0); e.setSelectAllOnFocus(true);

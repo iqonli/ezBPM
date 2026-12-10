@@ -22,33 +22,24 @@ public final class SettingsActivity extends Activity {
     private final ExecutorService storage = Executors.newSingleThreadExecutor();
     private TextView usage;
     private Button clear;
+    private AlertDialog storageDialog;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        setTitle("设置");
+        if (getActionBar() != null) getActionBar().setDisplayHomeAsUpEnabled(true);
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(dp(12), dp(8), dp(12), dp(16));
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true); scroll.addView(body); setContentView(scroll);
-        Button back = button(body, "‹  设置");
-        back.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        back.setOnClickListener(v -> { feedback(v); finish(); });
         label(body, "ezBPM", 36);
         String version;
         try { version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
         catch (android.content.pm.PackageManager.NameNotFoundException impossible) { throw new IllegalStateException(impossible); }
         label(body, "版本 " + version, 14);
-        label(body, "存储空间", 18);
-        usage = label(body, "…", 14);
-        clear = button(body, "清理缓存");
-        clear.setOnClickListener(v -> {
-            feedback(v);
-            new AlertDialog.Builder(this).setTitle("清理缓存？")
-                    .setMessage("保留Loop和已导入的Samples。")
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .setPositiveButton("清理", (dialog, which) -> scan(true)).show();
-        });
-        button(body, "GitHub").setOnClickListener(v -> {
+        preference(body, "存储空间").setOnClickListener(v -> { feedback(v); showStorage(); });
+        preference(body, "GitHub").setOnClickListener(v -> {
             feedback(v);
             Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/iqonli/ezBPM"));
             try { startActivity(intent); }
@@ -57,21 +48,47 @@ public final class SettingsActivity extends Activity {
                         .setPositiveButton(android.R.string.ok, null).show();
             }
         });
+    }
+
+    private void showStorage() {
+        usage = new TextView(this); usage.setText("…"); usage.setTextSize(16);
+        usage.setPadding(dp(24), dp(12), dp(24), dp(12));
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("存储空间").setView(usage)
+                .setNegativeButton(android.R.string.ok, null)
+                .setPositiveButton("清理缓存", null).create();
+        dialog.setOnDismissListener(ignored -> { if (storageDialog == dialog) storageDialog = null; });
+        storageDialog = dialog;
+        dialog.show(); clear = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        clear.setOnClickListener(v -> {
+            feedback(v);
+            new AlertDialog.Builder(this).setTitle("清理缓存？")
+                    .setMessage("保留Loop和已导入的Samples。")
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setPositiveButton("清理", (confirmation, which) -> scan(true)).show();
+        });
         scan(false);
     }
 
+    @Override public boolean onOptionsItemSelected(android.view.MenuItem item) {
+        if (item.getItemId() == android.R.id.home) { finish(); return true; }
+        return super.onOptionsItemSelected(item);
+    }
+
     private void scan(boolean clean) {
-        clear.setEnabled(false);
+        if (storageDialog == null || !storageDialog.isShowing()) return;
+        final TextView output = usage;
+        final Button action = clear;
+        action.setEnabled(false);
         storage.execute(() -> {
             boolean success = !clean || clearContents(getCacheDir()) & clearContents(getCodeCacheDir());
             long data = size(getFilesDir()) + size(new File(getApplicationInfo().dataDir, "shared_prefs"));
             long cache = size(getCacheDir()) + size(getCodeCacheDir());
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
-                usage.setText("数据：" + Formatter.formatFileSize(this, data)
+                output.setText("数据：" + Formatter.formatFileSize(this, data)
                         + "\n缓存：" + Formatter.formatFileSize(this, cache)
                         + (success ? "" : "\n部分缓存文件无法删除。"));
-                clear.setEnabled(true);
+                action.setEnabled(true);
             });
         });
     }
@@ -97,17 +114,26 @@ public final class SettingsActivity extends Activity {
 
     private TextView label(LinearLayout body, String text, int sp) {
         TextView view = new TextView(this); view.setText(text); view.setTextSize(sp);
-        view.setTextColor(0xFF333333); view.setPadding(dp(4), dp(10), dp(4), dp(6));
+        view.setTextColor(0xFF757575); view.setPadding(dp(4), dp(10), dp(4), dp(6));
         body.addView(view, new LinearLayout.LayoutParams(-1, -2)); return view;
     }
 
-    private Button button(LinearLayout body, String text) {
+    private Button preference(LinearLayout body, String text) {
         Button button = new Button(this); button.setText(text); button.setAllCaps(false);
-        button.setStateListAnimator(null); button.setElevation(0);
-        body.addView(button, new LinearLayout.LayoutParams(-1, -2)); return button;
+        button.setStateListAnimator(null); button.setElevation(0); button.setTranslationZ(0);
+        button.setTextSize(16); button.setTextColor(0xFF333333);
+        button.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        android.util.TypedValue value = new android.util.TypedValue();
+        getTheme().resolveAttribute(android.R.attr.selectableItemBackground, value, true);
+        button.setBackgroundResource(value.resourceId);
+        button.setPadding(dp(4), dp(12), dp(4), dp(12)); button.setMinHeight(dp(56));
+        body.addView(button, new LinearLayout.LayoutParams(-1, -2));
+        View divider = new View(this); divider.setBackgroundColor(0xFFDDDDDD);
+        body.addView(divider, new LinearLayout.LayoutParams(-1, dp(1)));
+        return button;
     }
 
     private void feedback(View view) { view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); }
     private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
-    @Override protected void onDestroy() { storage.shutdown(); super.onDestroy(); }
+    @Override protected void onDestroy() { if (storageDialog != null) storageDialog.dismiss(); storage.shutdown(); super.onDestroy(); }
 }

@@ -106,6 +106,11 @@ public class MainActivity extends Activity {
     private ImageButton[] multiActionButtons;
     private boolean multiSelectMode;
     private final Set<Long> selectedCardIds = new HashSet<>();
+    private final CopyFeedback copyFeedback = new CopyFeedback();
+    private boolean feedbackResumed;
+    private final Choreographer.FrameCallback copyFrameCallback = frameTime -> {
+        if (feedbackResumed) syncCopyFeedback();
+    };
 
     // Backend state. These fields do not create or restyle any views.
     private String[] sampleUris = new String[8];
@@ -287,19 +292,23 @@ public class MainActivity extends Activity {
     private void buildScreen() {
         root = column(); root.setBackgroundColor(BG); root.setFocusableInTouchMode(true);
         int barHeight = compact() ? 48 : 56;
-        LinearLayout bar = row(); bar.setPadding(dp(20), 0, dp(12), 0); bar.setBackgroundColor(0xFFFAFAFA);
-        bar.addView(label("ezBPM", 21, FG), lp(0, barHeight, 1));
+        LinearLayout bar = row(); bar.setPadding(dp(16), 0, dp(12), 0); bar.setBackgroundColor(0xFFFAFAFA);
+        TextView title = label("ezBPM", 20, 0xDE000000);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        bar.addView(title, lp(0, barHeight, 1));
         loopEditorButton = new ImageButton(this);
         loopEditorButton.setImageResource(R.drawable.ic_edit);
-        loopEditorButton.setImageTintList(ColorStateList.valueOf(FG));
+        loopEditorButton.setPadding(dp(12), dp(12), dp(12), dp(12));
+        loopEditorButton.setImageTintList(ColorStateList.valueOf(BLUE));
         loopEditorButton.setBackgroundResource(selectable());
         loopEditorButton.setContentDescription("编辑Loop");
         installHaptics(loopEditorButton, HAPTIC_ACTION);
         loopEditorButton.setOnClickListener(v -> showLoopEditor());
-        bar.addView(loopEditorButton, lp(40, 40));
+        bar.addView(loopEditorButton, lp(48, 48));
         ImageButton settings = new ImageButton(this);
         settings.setImageResource(R.drawable.ic_settings);
-        settings.setImageTintList(ColorStateList.valueOf(FG));
+        settings.setPadding(dp(12), dp(12), dp(12), dp(12));
+        settings.setImageTintList(ColorStateList.valueOf(BLUE));
         settings.setBackgroundResource(selectable());
         settings.setContentDescription("设置");
         installHaptics(settings, HAPTIC_ACTION);
@@ -315,7 +324,7 @@ public class MainActivity extends Activity {
             cell.addView(tabs[i], lp(-1, 0, 1));
             indicators[i] = new View(this); cell.addView(indicators[i], lp(-1, 3));
             installHaptics(cell, HAPTIC_TOGGLE);
-            cell.setOnClickListener(v -> { if (drumPage != (index == 1)) { if (multiSelectMode) exitMultiSelect(); clearInput(); drumPage = index == 1; renderPage(); } });
+            cell.setOnClickListener(v -> { if (drumPage != (index == 1)) { if (multiSelectMode) exitMultiSelect(); clearInput(); drumPage = index == 1; renderPage(); syncCopyFeedback(); } });
             tabBar.addView(cell, lp(0, 48, 1));
         }
         root.addView(tabBar, lp(-1, 48));
@@ -493,14 +502,19 @@ public class MainActivity extends Activity {
 
         multiActionStack = column();
         multiActionStack.setGravity(Gravity.CENTER);
+        multiActionStack.setClipChildren(false); multiActionStack.setClipToPadding(false);
+        editor.setClipChildren(false); editor.setClipToPadding(false);
         multiActionButtons = new ImageButton[4];
-        int[] icons = {R.drawable.ic_delete_fab, R.drawable.ic_copy, R.drawable.ic_edit, R.drawable.ic_check_box};
+        int[] icons = {R.drawable.ic_delete_fab, R.drawable.ic_copy, R.drawable.ic_edit, R.drawable.ic_select_all};
         int[] colors = {0xFFD32F2F, 0xFF4CAF50, BLUE, BLUE};
         String[] descriptions = {"删除已选卡片", "复制已选卡片", "批量替换", "全选"};
         for (int i = 0; i < multiActionButtons.length; i++) {
             final int action = i;
             ImageButton button = new ImageButton(this);
             button.setImageResource(icons[i]);
+            button.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+            button.setPadding(dp(16), dp(16), dp(16), dp(16));
+            button.setStateListAnimator(null); button.setTranslationZ(0);
             button.setImageTintList(ColorStateList.valueOf(WHITE));
             button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x55FFFFFF), shape(colors[i], 28), null));
             button.setElevation(dp(6));
@@ -527,7 +541,7 @@ public class MainActivity extends Activity {
     private boolean editable() { return !(locked && playing); }
 
     private void enterMultiSelect(long id) {
-        if (!editable()) return;
+        if (!editable() || cards.stream().noneMatch(card -> card.id == id)) return;
         multiSelectMode = true;
         selectedCardIds.clear();
         selectedCardIds.add(id);
@@ -537,7 +551,7 @@ public class MainActivity extends Activity {
     }
 
     private void toggleCardSelection(long id) {
-        if (!multiSelectMode || !editable()) return;
+        if (!multiSelectMode || !editable() || cards.stream().noneMatch(card -> card.id == id)) return;
         if (!selectedCardIds.add(id)) selectedCardIds.remove(id);
         if (adapter != null) adapter.notifyDataSetChanged();
         updateFab();
@@ -557,7 +571,7 @@ public class MainActivity extends Activity {
         BatchSpec replacement = new BatchSpec();
         LinearLayout content = column();
         content.setPadding(dp(12), 0, dp(12), dp(8));
-        Button type = textButton("PLAY");
+        Button type = textButton("PLAY"); swap(type);
         LinearLayout matchArea = column();
         LinearLayout replacementArea = column();
         Runnable rebuild = () -> {
@@ -571,13 +585,13 @@ public class MainActivity extends Activity {
             type.setText(play ? "PLAY" : "WAIT");
         };
         LinearLayout firstTitle = row();
-        firstTitle.addView(label("将所有选中的", 14, FG), lp(0, 40, 1));
+        firstTitle.addView(label("将所有的", 14, FG), lp(-2, 48));
         type.setOnClickListener(v -> {
             match.play = !match.play;
             replacement.play = match.play;
             rebuild.run();
         });
-        firstTitle.addView(type, lp(104, 40));
+        firstTitle.addView(type, lp(112, 48));
         content.addView(firstTitle);
         content.addView(matchArea);
         TextView replaceLabel = label("替换为", 14, FG);
@@ -623,92 +637,90 @@ public class MainActivity extends Activity {
     }
 
     private void buildBatchSpecCard(LinearLayout parent, BatchSpec spec, boolean replacement) {
-        LinearLayout panel = column();
-        panel.setPadding(dp(8), dp(6), dp(8), dp(6));
-        panel.setBackground(shape(WHITE, 4));
+        FrameLayout surface = new FrameLayout(this);
+        surface.setBackground(shape(WHITE, 4));
+        TextView watermark = label(spec.play ? "PLAY" : "WAIT", 64, 0xFFEEEEEE);
+        watermark.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+        watermark.setIncludeFontPadding(false); watermark.setLetterSpacing(-.04f);
+        watermark.setGravity(Gravity.TOP | Gravity.START);
+        watermark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        FrameLayout.LayoutParams water = new FrameLayout.LayoutParams(-1, dp(76));
+        water.leftMargin = dp(8); surface.addView(watermark, water);
+        LinearLayout panel = column(); panel.setPadding(dp(8), dp(8), dp(8), dp(8));
+        surface.addView(panel, new FrameLayout.LayoutParams(-1, -2));
         if (spec.play) {
-            LinearLayout modeLine = row();
-            Button mode = textButton(batchModeName(spec.mode));
+            ArrayList<Button> choices = new ArrayList<>();
+            LinearLayout grid = column();
+            for (int y = 0; y < 2; y++) {
+                LinearLayout line = row();
+                for (int x = 0; x < 4; x++) {
+                    final int slot = y * 4 + x;
+                    Button sample = button(String.valueOf(slot + 1), spec.samples.contains(slot));
+                    sample.setTextSize(17); sample.setPadding(0, 0, 0, 0);
+                    updateBatchSampleButton(sample, spec.samples.contains(slot));
+                    sample.setOnClickListener(v -> {
+                        if (!spec.samples.remove(Integer.valueOf(slot))) spec.samples.add(slot);
+                        Collections.sort(spec.samples); playSamplePreview(slot);
+                        updateBatchSampleButtons(choices, spec);
+                    });
+                    choices.add(sample); line.addView(sample, lp(0, 48, 1));
+                }
+                grid.addView(line);
+            }
+            Button mode = textButton(batchModeName(spec.mode)); swap(mode);
             installHaptics(mode, HAPTIC_TOGGLE);
             mode.setOnClickListener(v -> {
                 spec.mode = spec.mode < 0 ? 0 : spec.mode == 0 ? 1 : -1;
                 mode.setText(batchModeName(spec.mode));
             });
-            modeLine.addView(label("模式", 13, MUTED), lp(0, 40, 1));
-            modeLine.addView(mode, lp(112, 40));
-            panel.addView(modeLine);
-
-            ArrayList<Button> sampleChoices = new ArrayList<>();
-            int columns = 4;
-            int rows = 2;
-            for (int y = 0; y < rows; y++) {
-                LinearLayout line = row();
-                for (int x = 0; x < columns; x++) {
-                    int slot = y * columns + x;
-                    if (slot >= samples.length) {
-                        line.addView(new View(this), lp(0, 40, 1));
-                        continue;
-                    }
-                    Button sample = button(String.valueOf(slot + 1), spec.samples.contains(slot));
-                    sample.setTextSize(15); sample.setPadding(0, 0, 0, 0);
-                    updateBatchSampleButton(sample, spec.samples.contains(slot));
-                    sample.setOnClickListener(v -> {
-                        if (!spec.samples.remove(Integer.valueOf(slot))) spec.samples.add(slot);
-                        Collections.sort(spec.samples);
-                        playSamplePreview(slot);
-                        updateBatchSampleButtons(sampleChoices, spec);
-                    });
-                    sampleChoices.add(sample);
-                    line.addView(sample, lp(0, 40, 1));
-                }
-                panel.addView(line);
-            }
-
-            LinearLayout vibrationLine = row();
+            panel.addView(playControls(grid, mode), lp(-1, 96));
+            parent.addView(surface, lp(-1, -2));
+            LinearLayout vibrationLine = row(), left = row();
+            TextView label = label(replacement ? "替换振动" : "匹配振动", 14, FG);
             Switch enabled = new Switch(this);
-            enabled.setText(replacement ? "替换振动" : "匹配振动");
-            enabled.setTextSize(13);
             enabled.setChecked(spec.vibrationEnabled);
+            enabled.setContentDescription(replacement ? "替换振动" : "匹配振动");
+            left.addView(label, lp(0, 48, 1)); left.addView(enabled, lp(-2, 48));
+            vibrationLine.addView(left, lp(0, 48, 1));
+            FrameLayout right = new FrameLayout(this);
             Button state = button(batchVibrationName(spec.vibrationValue), spec.vibrationValue);
             updateBatchVibrationButton(state, spec.vibrationValue);
-            state.setVisibility(spec.vibrationEnabled ? View.VISIBLE : View.GONE);
+            state.setVisibility(spec.vibrationEnabled ? View.VISIBLE : View.INVISIBLE);
+            right.addView(state, new FrameLayout.LayoutParams(dp(112), dp(48), Gravity.END | Gravity.CENTER_VERTICAL));
+            vibrationLine.addView(right, lp(0, 48, 1));
             enabled.setOnCheckedChangeListener((buttonView, checked) -> {
-                performHaptic(enabled, HAPTIC_TOGGLE);
-                spec.vibrationEnabled = checked;
-                state.setVisibility(checked ? View.VISIBLE : View.GONE);
+                performHaptic(enabled, HAPTIC_TOGGLE); spec.vibrationEnabled = checked;
+                state.setVisibility(checked ? View.VISIBLE : View.INVISIBLE);
             });
+            label.setOnClickListener(v -> enabled.setChecked(!enabled.isChecked()));
             state.setOnClickListener(v -> {
                 spec.vibrationValue = !spec.vibrationValue;
                 updateBatchVibrationButton(state, spec.vibrationValue);
             });
-            vibrationLine.addView(enabled, lp(0, 44, 1));
-            vibrationLine.addView(state, lp(112, 40));
-            panel.addView(vibrationLine);
+            parent.addView(vibrationLine, lp(-1, 48));
         } else {
             LinearLayout line = row();
             EditText value = input(spec.value, "WAIT数值");
-            EditText numerator = input(spec.numerator, "分子");
-            EditText denominator = input(spec.denominator, "分母");
-            value.setTextSize(14); numerator.setTextSize(14); denominator.setTextSize(14);
-            value.setGravity(Gravity.CENTER);
-            line.addView(value, lp(0, 44, 1));
+            value.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            line.addView(value, lp(0, 48, 1));
             Button unit = textButton(spec.unit.isEmpty() ? "NONE" : spec.unit);
+            unit.setPadding(dp(6), 0, dp(4), 0); swap(unit);
             installHaptics(unit, HAPTIC_TOGGLE);
             unit.setOnClickListener(v -> {
                 spec.unit = spec.unit.isEmpty() ? "BPM" : spec.unit.equalsIgnoreCase("BPM") ? "ms" : "";
                 unit.setText(spec.unit.isEmpty() ? "NONE" : spec.unit);
             });
-            line.addView(unit, lp(76, 44));
-            line.addView(numerator, lp(48, 44));
-            TextView slash = label("/", 16, MUTED); slash.setGravity(Gravity.CENTER);
-            line.addView(slash, lp(16, 44));
-            line.addView(denominator, lp(48, 44));
-            panel.addView(line);
+            line.addView(unit, lp(84, 48));
+            EditText numerator = input(spec.numerator, "分子"), denominator = input(spec.denominator, "分母");
+            line.addView(numerator, lp(54, 48));
+            TextView slash = label("/", 18, MUTED); slash.setGravity(Gravity.CENTER);
+            line.addView(slash, lp(18, 48)); line.addView(denominator, lp(54, 48));
+            panel.addView(line, lp(-1, 48));
             watch(value, x -> spec.value = x.trim());
             watch(numerator, x -> spec.numerator = x.trim());
             watch(denominator, x -> spec.denominator = x.trim());
+            parent.addView(surface, lp(-1, -2));
         }
-        parent.addView(panel, lp(-1, -2));
     }
 
     private void updateBatchSampleButtons(ArrayList<Button> choices, BatchSpec spec) {
@@ -771,18 +783,9 @@ public class MainActivity extends Activity {
 
     private void deleteSelectedCards() {
         if (!editable() || selectedCardIds.isEmpty()) return;
-        int removed = 0;
-        for (int i = cards.size() - 1; i >= 0; i--) {
-            if (selectedCardIds.contains(cards.get(i).id)) {
-                cards.remove(i);
-                removed++;
-                if (adapter != null) adapter.notifyItemRemoved(i);
-            }
-        }
-        selectedCardIds.clear();
-        multiSelectMode = false;
-        updateFab();
-        if (removed > 0) performHaptic(getWindow().getDecorView(), HAPTIC_DELETE);
+        boolean removed = cards.removeIf(card -> selectedCardIds.contains(card.id));
+        exitMultiSelect();
+        if (removed) performHaptic(getWindow().getDecorView(), HAPTIC_DELETE);
         onProjectEdited();
     }
 
@@ -817,6 +820,7 @@ public class MainActivity extends Activity {
             if (!selectedCardIds.contains(card.id)) continue;
             CardItem copy = CardItem.restore(card.save());
             copy.id = nextId++;
+            copyFeedback.mark(card.id, copy.id, SystemClock.uptimeMillis());
             copies.add(copy);
             rememberCard(copy);
         }
@@ -825,8 +829,20 @@ public class MainActivity extends Activity {
         cards.addAll(copies);
         adapter.notifyItemRangeInserted(start, copies.size());
         exitMultiSelect();
-        list.smoothScrollToPosition(cards.size() - 1);
+        syncCopyFeedback();
         onProjectEdited();
+    }
+
+    private void syncCopyFeedback() {
+        Choreographer.getInstance().removeFrameCallback(copyFrameCallback);
+        long now = SystemClock.uptimeMillis();
+        boolean active = copyFeedback.active(now);
+        if (list != null && drumPage) for (int i = 0; i < list.getChildCount(); i++) {
+            View child = list.getChildAt(i);
+            RecyclerView.ViewHolder holder = list.getChildViewHolder(child);
+            ((GradientDrawable) child.getBackground()).setColor(copyFeedback.color(holder.getItemId(), now));
+        }
+        if (active && feedbackResumed && drumPage) Choreographer.getInstance().postFrameCallback(copyFrameCallback);
     }
 
     private void updateSampleButtonInteraction() {
@@ -855,6 +871,7 @@ public class MainActivity extends Activity {
         final TextView watermark;
         final ImageButton drag;
         final ClipDrawable progressFill;
+        Runnable pendingHandlePress;
         CardHolder(FrameLayout card, LinearLayout content, TextView watermark, ImageButton drag, ClipDrawable progressFill) {
             super(card); this.card = card; this.content = content; this.watermark = watermark;
             this.drag = drag; this.progressFill = progressFill;
@@ -863,6 +880,12 @@ public class MainActivity extends Activity {
     private class CardAdapter extends RecyclerView.Adapter<CardHolder> {
         CardAdapter() { setHasStableIds(true); }
         @Override public long getItemId(int p) { return cards.get(p).id; }
+        @Override public void onViewRecycled(CardHolder holder) {
+            if (holder.pendingHandlePress != null) mainHandler.removeCallbacks(holder.pendingHandlePress);
+            holder.pendingHandlePress = null;
+            holder.drag.setPressed(false);
+            super.onViewRecycled(holder);
+        }
         @Override public int getItemCount() { return cards.size(); }
         @Override public CardHolder onCreateViewHolder(ViewGroup parent, int type) {
             FrameLayout card = new FrameLayout(MainActivity.this);
@@ -895,9 +918,13 @@ public class MainActivity extends Activity {
             return new CardHolder(card, content, watermark, drag, progressFill);
         }
         @Override public void onBindViewHolder(CardHolder h, int p) {
+            if (h.pendingHandlePress != null) mainHandler.removeCallbacks(h.pendingHandlePress);
+            h.pendingHandlePress = null;
+            h.drag.setPressed(false);
             h.content.removeAllViews();
             CardItem item = cards.get(p);
             h.watermark.setText(item.play ? "PLAY" : "WAIT");
+            ((GradientDrawable) h.card.getBackground()).setColor(copyFeedback.color(item.id, SystemClock.uptimeMillis()));
             h.drag.setContentDescription((item.play ? "PLAY" : "WAIT") + "，卡片 " + item.id);
             h.card.setOnLongClickListener(v -> {
                 if (!editable()) return false;
@@ -907,12 +934,15 @@ public class MainActivity extends Activity {
             h.card.setOnClickListener(v -> {
                 if (multiSelectMode) { performHaptic(v, HAPTIC_TOGGLE); toggleCardSelection(item.id); }
             });
+            h.drag.setOnTouchListener(null);
+            h.drag.setOnClickListener(null);
+            h.drag.setOnLongClickListener(null);
             if (multiSelectMode) {
                 boolean selected = selectedCardIds.contains(item.id);
                 h.drag.setImageResource(selected ? R.drawable.ic_check_box : R.drawable.ic_check_box_outline_blank);
                 h.drag.setImageTintList(ColorStateList.valueOf(selected ? BLUE : MUTED));
                 h.drag.setOnTouchListener(null);
-                h.drag.setOnClickListener(v -> toggleCardSelection(item.id));
+                h.drag.setOnClickListener(v -> { performHaptic(v, HAPTIC_TOGGLE); toggleCardSelection(item.id); });
                 installHaptics(h.drag, HAPTIC_TOGGLE);
             } else {
                 h.drag.setImageResource(R.drawable.ic_drag);
@@ -1014,7 +1044,6 @@ public class MainActivity extends Activity {
     private void installDrag(CardHolder holder) {
         final float[] down = new float[2];
         final boolean[] armed = {false}, longPressed = {false};
-        final Runnable[] longPress = {null};
         holder.drag.setOnTouchListener((v, e) -> {
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
@@ -1026,19 +1055,19 @@ public class MainActivity extends Activity {
                     int boundPosition = holder.getBindingAdapterPosition();
                     if (boundPosition < 0 || boundPosition >= cards.size()) return false;
                     long cardId = cards.get(boundPosition).id;
-                    longPress[0] = () -> {
-                        if (!armed[0] || !editable() || multiSelectMode || draggedId != NO_CARD) return;
+                    holder.pendingHandlePress = () -> {
+                        if (!armed[0] || !v.isAttachedToWindow() || holder.getItemId() != cardId || !editable() || multiSelectMode || draggedId != NO_CARD) return;
                         armed[0] = false; longPressed[0] = true;
                         v.setPressed(false);
                         v.getParent().requestDisallowInterceptTouchEvent(false);
                         enterMultiSelect(cardId);
                     };
-                    mainHandler.postDelayed(longPress[0], android.view.ViewConfiguration.getLongPressTimeout());
+                    mainHandler.postDelayed(holder.pendingHandlePress, android.view.ViewConfiguration.getLongPressTimeout());
                     return true;
                 case MotionEvent.ACTION_MOVE:
                     if (armed[0] && Math.hypot(e.getRawX() - down[0], e.getRawY() - down[1])
                             > android.view.ViewConfiguration.get(this).getScaledTouchSlop()) {
-                        if (longPress[0] != null) mainHandler.removeCallbacks(longPress[0]);
+                        if (holder.pendingHandlePress != null) mainHandler.removeCallbacks(holder.pendingHandlePress);
                         armed[0] = false;
                         v.setPressed(false);
                         v.getParent().requestDisallowInterceptTouchEvent(false);
@@ -1048,7 +1077,7 @@ public class MainActivity extends Activity {
                     return true;
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
-                    if (longPress[0] != null) mainHandler.removeCallbacks(longPress[0]);
+                    if (holder.pendingHandlePress != null) mainHandler.removeCallbacks(holder.pendingHandlePress);
                     armed[0] = false; v.setPressed(false);
                     v.getParent().requestDisallowInterceptTouchEvent(false);
                     return true;
@@ -1129,6 +1158,8 @@ public class MainActivity extends Activity {
                 int offset=anchor==null?0:anchor.getTop()-list.getPaddingTop();
                 CardItem copy=CardItem.restore(cards.get(position).save());copy.id=nextId++;
                 cards.add(copy);rememberCard(copy);adapter.notifyItemInserted(cards.size()-1);
+                copyFeedback.mark(id, copy.id, SystemClock.uptimeMillis());
+                syncCopyFeedback();
                 ((LinearLayoutManager)list.getLayoutManager()).scrollToPositionWithOffset(position,offset);
             }
             onProjectEdited();
@@ -1151,10 +1182,14 @@ public class MainActivity extends Activity {
     }
     @Override protected void onResume(){
         super.onResume();
+        feedbackResumed = true;
+        syncCopyFeedback();
         requestHighestRefreshRate();
         syncVisualUpdates();
     }
     @Override protected void onPause(){
+        feedbackResumed = false;
+        Choreographer.getInstance().removeFrameCallback(copyFrameCallback);
         Choreographer.getInstance().removeFrameCallback(visualFrameCallback);
         if(previewPlayer!=null)previewPlayer.stop();
         if(draggedId!=NO_CARD){releaseAction=0;touchHelper.attachToRecyclerView(null);clearDragViews();touchHelper.attachToRecyclerView(list);}
@@ -1202,15 +1237,6 @@ public class MainActivity extends Activity {
             }
             samplesGrid.addView(line);
         }
-        FrameLayout layout=new FrameLayout(this) {
-            @Override protected void onMeasure(int widthSpec,int heightSpec) {
-                int cellWidth=sampleButtons[0].getMeasuredWidth();
-                if(cellWidth<=0)cellWidth=Math.max(1,(pageHost.getMeasuredWidth()-dp(24))/8);
-                samplesGrid.getLayoutParams().width=cellWidth*4;
-                super.onMeasure(widthSpec,heightSpec);
-            }
-        };
-        layout.addView(samplesGrid,new FrameLayout.LayoutParams(dp(192),dp(96),Gravity.TOP|Gravity.END));
         Button mode = textButton(item.block ? "BLOCK" : "AWAIT");
         swap(mode); installHaptics(mode, HAPTIC_TOGGLE);
         mode.setOnClickListener(v -> {
@@ -1218,9 +1244,22 @@ public class MainActivity extends Activity {
             item.block = !item.block; mode.setText(item.block ? "BLOCK" : "AWAIT");
             swap(mode); rememberCard(item); onProjectEdited();
         });
-        FrameLayout.LayoutParams modePosition = new FrameLayout.LayoutParams(dp(112), dp(48), Gravity.TOP | Gravity.START);
-        modePosition.topMargin = dp(48); layout.addView(mode, modePosition);
-        card.addView(layout, lp(-1, 96));
+        card.addView(playControls(samplesGrid, mode), lp(-1, 96));
+    }
+
+    private FrameLayout playControls(LinearLayout grid, Button mode) {
+        FrameLayout layout = new FrameLayout(this) {
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                int cell = sampleButtons[0] == null ? 0 : sampleButtons[0].getMeasuredWidth();
+                if (cell <= 0) cell = Math.max(1, (pageHost.getMeasuredWidth() - dp(24)) / 8);
+                grid.getLayoutParams().width = Math.min(cell * 4, Math.max(0, View.MeasureSpec.getSize(widthSpec) - dp(112)));
+                super.onMeasure(widthSpec, heightSpec);
+            }
+        };
+        layout.addView(grid, new FrameLayout.LayoutParams(dp(192), dp(96), Gravity.TOP | Gravity.END));
+        FrameLayout.LayoutParams position = new FrameLayout.LayoutParams(dp(112), dp(48), Gravity.TOP | Gravity.START);
+        position.topMargin = dp(48); layout.addView(mode, position);
+        return layout;
     }
 
     private void updatePlaySampleButton(Button button, boolean selected, boolean vibration) {
@@ -1960,6 +1999,7 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        Choreographer.getInstance().removeFrameCallback(copyFrameCallback);
         playing=false;
         Choreographer.getInstance().removeFrameCallback(visualFrameCallback);
         renderGeneration.incrementAndGet();

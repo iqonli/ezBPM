@@ -27,6 +27,13 @@ jobs:
         with:
           packages: "platforms;android-36 build-tools;36.0.0"
 
+      - name: Accept Android SDK licenses
+        shell: bash
+        run: |
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f -print -quit)"
+          echo "Using sdkmanager: $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+
       - name: Set up Gradle 8.13
         uses: gradle/actions/setup-gradle@v4
         with:

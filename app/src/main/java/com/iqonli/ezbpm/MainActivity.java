@@ -131,6 +131,7 @@ public class MainActivity extends Activity {
         }
     };
     private PcmSample[] pcmSamples;
+    private volatile float[] liveGains;
     private TapTempoEngine tempoEngine;
     private LoopAudioPlayer loopPlayer;
     private ExecutorService backendExecutor;
@@ -254,6 +255,7 @@ public class MainActivity extends Activity {
         else history = new EditHistory<>(snapshot(), 100);
         commitHistory();
         buildScreen();
+        liveGains = SampleVolumes.gains(this); loopPlayer.setSampleGains(liveGains);
         SampleVolumes.preferences(this).registerOnSharedPreferenceChangeListener(volumeListener);
         loadSavedSamples();
     }
@@ -1537,7 +1539,7 @@ public class MainActivity extends Activity {
         try{
             meterExecutor.execute(()->{
                 boolean sampled=false;
-                try{position.loop.sampleRmsAt(position.frame,levels);sampled=true;}
+                try{position.loop.sampleRmsAt(position.frame,levels,liveGains);sampled=true;}
                 finally{
                     final boolean ready=sampled;
                     mainHandler.post(()->{
@@ -1896,10 +1898,11 @@ public class MainActivity extends Activity {
 
     private void onVolumesChanged(android.content.SharedPreferences prefs, String key) {
         if (key == null || !key.startsWith("volume_")) return;
-        int[] volumes = SampleVolumes.read(this);
+        liveGains = SampleVolumes.gains(this);
+        if (loopPlayer != null) loopPlayer.setSampleGains(liveGains);
         if (previewPlayer != null) for (int i = 0; i < Math.min(8, pcmSamples.length); i++)
-            if (pcmSamples[i] != null) previewPlayer.setGain(pcmSamples[i], volumes[i] / 100f);
-        scheduleHotRender();
+            if (pcmSamples[i] != null) previewPlayer.setGain(pcmSamples[i], liveGains[i]);
+        scheduleHotRender(); // Refresh the baseline later; live output gains already changed above.
     }
 
     private ImageButton headerButton(int icon, String description, View.OnClickListener action) {

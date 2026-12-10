@@ -11,6 +11,7 @@ public final class LoopAudioPlayer {
     public LoopAudioPlayer(Listener listener) {
         engine = new LoopPlaybackEngine(Device::new, message -> { if(listener != null) listener.onPlaybackError(message); });
     }
+    public void setSampleGains(float[] gains) { engine.setSampleGains(gains); }
     public void start(DrumLoopRenderer.RenderedLoop loop) { engine.start(loop); }
     public void pause() { engine.pause(); }
     public void stop() { engine.stop(); }
@@ -34,6 +35,7 @@ public final class LoopAudioPlayer {
                     .setAudioFormat(new AudioFormat.Builder().setSampleRate(PcmSample.SAMPLE_RATE)
                             .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
                     .setBufferSizeInBytes(Math.max(minimum, PcmSample.SAMPLE_RATE * 4 / 20))
+                    .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
                     .setTransferMode(AudioTrack.MODE_STREAM).build();
             if(track.getState() != AudioTrack.STATE_INITIALIZED) { track.release(); throw new IllegalStateException("AudioTrack initialization failed"); }
         }
@@ -50,3 +52,4 @@ public final class LoopAudioPlayer {
         }
     }
 }
+

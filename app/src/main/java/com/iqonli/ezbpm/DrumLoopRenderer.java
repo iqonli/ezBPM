@@ -109,7 +109,35 @@ public final class DrumLoopRenderer {
             this.scratch = new float[sampleCount][METER_WINDOW_FRAMES];
         }
 
-        public synchronized void sampleRmsAt(int frame, float[] output) {
+        /** Reuses the pre-rendered loop and adjusts only changed Sample contributions. */
+        void readStereo(int frame, int count, float[] output, float[] gains, float[] previous) {
+            for (int i = 0; i < count; i++) {
+                output[i * 2] = left[frame + i]; output[i * 2 + 1] = right[frame + i];
+            }
+            for (Event event : events) {
+                float end = gainAt(gains, event.slot, event.gain);
+                float start = gainAt(previous, event.slot, event.gain);
+                if (start == event.gain && end == event.gain) continue;
+                int source = Math.floorMod(frame - (int) (event.start % frameCount), frameCount) - frameCount;
+                for (; source < event.sample.frameCount(); source += frameCount) {
+                    int begin = Math.max(0, -source), stop = Math.min(count, event.sample.frameCount() - source);
+                    for (int i = begin; i < stop; i++) {
+                        float ramp = Math.min(1f, (i + 1) / 240f);
+                        float delta = (start + (end - start) * ramp - event.gain) * EVENT_GAIN * masterGain;
+                        output[i * 2] += event.sample.left[source + i] * delta;
+                        output[i * 2 + 1] += event.sample.right[source + i] * delta;
+                    }
+                }
+            }
+        }
+
+        private static float gainAt(float[] gains, int slot, float fallback) {
+            return gains != null && slot < gains.length ? gains[slot] : fallback;
+        }
+
+        public synchronized void sampleRmsAt(int frame, float[] output) { sampleRmsAt(frame, output, null); }
+
+        public synchronized void sampleRmsAt(int frame, float[] output, float[] gains) {
             if (output == null || output.length < sampleCount) {
                 throw new IllegalArgumentException("RMS output must have one value per Sample");
             }
@@ -124,7 +152,7 @@ public final class DrumLoopRenderer {
                     int sourceIndex = (start + i) % frameCount - eventStart;
                     if (sourceIndex < 0) sourceIndex += frameCount;
                     for (int j = sourceIndex; j < source.length; j += frameCount) {
-                        target[i] += source[j] * EVENT_GAIN * event.gain * masterGain;
+                        target[i] += source[j] * EVENT_GAIN * gainAt(gains, event.slot, event.gain) * masterGain;
                     }
                 }
             }

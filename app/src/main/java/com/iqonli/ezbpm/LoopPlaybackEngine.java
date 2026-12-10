@@ -38,6 +38,7 @@ public final class LoopPlaybackEngine {
     private final ArrayList<Segment> timeline = new ArrayList<>();
     private volatile boolean running, paused, released;
     private volatile Sink activeSink;
+    private volatile float[] sampleGains;
     private DrumLoopRenderer.RenderedLoop pending;
     private Thread worker;
     private boolean reset, restartAfterStop;
@@ -45,6 +46,13 @@ public final class LoopPlaybackEngine {
     public LoopPlaybackEngine(Factory factory, Listener listener) {
         this.factory = factory;
         this.listener = listener;
+    }
+
+    public void setSampleGains(float[] gains) {
+        if (gains == null) throw new IllegalArgumentException("Sample gains are required");
+        for (float gain : gains) if (!Float.isFinite(gain) || gain < 0 || gain > 1)
+            throw new IllegalArgumentException("Sample gain must be 0–1");
+        sampleGains = gains.clone();
     }
 
     public void start(DrumLoopRenderer.RenderedLoop loop) {
@@ -155,7 +163,9 @@ public final class LoopPlaybackEngine {
         try {
             sink = factory.open();
             activeSink = sink;
-            short[] block = new short[4096];
+            short[] block = new short[960];
+            float[] mixed = new float[960];
+            float[] appliedGains = sampleGains;
             int valid = 0, written = 0, frame = 0;
             long submittedShorts = sink.playbackHeadFrames() * 2L;
             DrumLoopRenderer.RenderedLoop current;
@@ -201,12 +211,16 @@ public final class LoopPlaybackEngine {
                     throw new IllegalStateException("Loop buffer is invalid");
                 if (written == valid) {
                     int count = Math.min(block.length / 2, current.frameCount - frame);
+                    float[] targetGains = sampleGains;
+                    current.readStereo(frame, count, mixed, targetGains, appliedGains);
                     for (int i = 0; i < count; i++) {
-                        float left = current.left[frame + i];
-                        float right = current.right[frame + i];
-                        block[2 * i] = (short) Math.round(Math.max(-1f, Math.min(1f, left)) * 32767f);
-                        block[2 * i + 1] = (short) Math.round(Math.max(-1f, Math.min(1f, right)) * 32767f);
+                        float left = mixed[i * 2], right = mixed[i * 2 + 1];
+                        float peak = Math.max(Math.abs(left), Math.abs(right));
+                        float protection = peak > .98f ? .98f / peak : 1f;
+                        block[2 * i] = (short) Math.round(left * protection * 32767f);
+                        block[2 * i + 1] = (short) Math.round(right * protection * 32767f);
                     }
+                    appliedGains = targetGains;
                     valid = count * 2;
                     written = 0;
                 }
@@ -254,3 +268,4 @@ public final class LoopPlaybackEngine {
         if (failure != null && !released && listener != null) listener.failed(failure);
     }
 }
+

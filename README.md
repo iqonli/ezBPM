@@ -1,83 +1,60 @@
 # ezBPM
 
-Android 节拍测速与循环鼓机，包名 `com.iqonli.ezbpm`。现有 UI 已冻结，后端通过独立引擎接入。
+Android Tap Tempo 与卡片式 Loop 鼓机。包名 `com.iqonli.ezbpm`，版本 `1.0.0`，versionCode `1`。
 
-## 点击测速
+[下载 APK](https://github.com/iqonli/ezBPM/releases/latest) · [简单完整的实机测试步骤](TESTING.md)
 
-- Normal：使用最近最多 16 个有效拍间隔的中位数计算 BPM。
-- Swing：将相邻两个 subdivision 间隔合并为一拍，再对最近最多 16 个完整拍长取中位数。
-- 最小有效点击间隔 100 ms；间隔超过 3 秒重新开始采样；相对当前基准偏差超过 20% 时清空旧窗口。
-- 切换 Normal/Swing 或 Reset 后重新采样。
+## Tap Tempo
 
-## 音色与卡片
+Normal 使用最近最多 16 个有效间隔的算术平均值计算 BPM；Swing 将相邻长短间隔配为一拍，计算最近最多 16 个拍长的平均值。节奏突变检测使用中位数基准，偏差超过 20% 重新采样；停止超过 3 秒重置。支持 ×0.5、×2、Reset，TAP 使用 CONFIRM 触感。
 
-- 默认 8 种可播放内置音色：Kick、Snare、Closed hat、Open hat、Clap、Rim、Tom、Shaker。
-- 顶部 1–8 入口可导入/替换音频。使用系统 MediaExtractor/MediaCodec 解码，统一为 48 kHz 单声道浮点 PCM；播放时转换为 48 kHz 双声道 PCM16。
-- 单个导入音色最多使用前 15 秒。解码在后台执行，解码后的 PCM 缓存于应用私有目录；应用重启后优先加载缓存。
-- 首次安装的默认循环为 PLAY 1/AWAIT、WAIT 120 BPM 1/1。
-- PLAY 卡片选择音色时会异步试听一次；点击播放/暂停控制即可中止试听。AWAIT 启动后立即执行下一张卡；BLOCK 等待当前音色播放完成。
-- 顶部音色按钮点击导入，长按恢复对应内置音色。播放时按钮背景按该槽位实际 PCM 分量的 10 ms RMS 响度变暗，文字始终使用背景反色。
-- 卡片拖动柄按 AudioTrack 实际播放位置显示单轮进度：未播放为原色、播放中自上而下填充绿色、播放完毕全绿。
-- WAIT 支持 BPM/ms、小数数值和小数分子/分母。BPM 时长为 `60000 / BPM × n / m`；ms 时长为 `value × n / m`。
+## Loop
 
-## 循环与播放
+- 只有 PLAY 和 WAIT 两种卡片。PLAY 可同时选多个 Samples；AWAIT 立即继续，BLOCK 等待最长的 Sample。
+- WAIT 支持 BPM/ms 和小数分数，时长为 `60000 / BPM × n / m` 或 `value × n / m`。
+- 先将整个 Loop 预渲染为 48 kHz 立体声 PCM，末尾异步音频的尾音折回开头混合。Loop 长度为 20 ms–120 s。
+- 热渲染允许播放中编辑，在循环边界切换；锁定播放禁止卡片编辑并隐藏加号。Stop 清除进度，再次 Play 从头开始。
+- 拖动柄进度绑定实际音频播放位置，连续 AWAIT 与后续 BLOCK/WAIT 共用阻塞进度。
+- 拖动柄排序，拖至顶部删除/复制区执行操作。长按卡片或手柄进入多选，可删除、复制、批量替换、全选。
+- 支持最近 100 步撤销/重做。连续输入到结束焦点算一步，拖动及整批操作各算一步。旋转屏幕保留历史，进程结束不保留历史。撤销后新编辑截断重做分支。
 
-- 播放前将完整卡片序列渲染为内存 PCM 循环缓冲区。
-- AWAIT 不推进时间游标；BLOCK 按音色帧数推进；WAIT 按计算时长推进。
-- 所有音色在循环时间轴上混合。循环末尾越界的 AWAIT 音频按帧折回开头，超出一个循环的长音色也会按循环长度多次折叠混合。
-- 混音峰值限制在 ±0.98；循环长度限制为 20 ms–120 s。
-- AudioTrack 使用阻塞式持续写入循环缓冲区。暂停保留当前播放位置；继续播放恢复。热渲染在当前循环边界切换新缓冲区；锁定模式播放时禁止编辑，暂停后允许编辑。
+## Samples 与音量
 
-## 工程保存
+默认使用原始的八个内置 Samples；顶部按钮点击导入，长按恢复默认。保持原始文件字节，不重新有损编码；解码保留立体声，最多使用前 15 秒，私有 PCM 缓存用于重启恢复。
 
-本地保存卡片顺序、卡片类型、音色索引、AWAIT/BLOCK、WAIT 参数、PLAY/WAIT 独立的新建记忆、音色名称与 URI、Normal/Swing 和热渲染/锁定状态。导入音色的解码 PCM 保存在应用私有缓存中，不依赖原文件一直可访问。
+PLAY 内按钮切换选择并独立试听，快速点击可叠加，Play/Stop 可终止试听。长按切换卡片振动；同时触发的多个 PLAY 合并为一次 CONFIRM。空 Samples 可纯振动。
 
-## 构建与测试
+设置中的八路音量为 0–100，同时作用于试听和当前 Loop。滑动时不等待下一轮：输出块实时调整对应 Sample 分量，并使用短增益渐变减少突变。原音频文件不变。后台渲染随后刷新基准，卡片时序不变。
 
-- JDK 17、Gradle 8.13、Android Gradle Plugin 8.13.0
-- compile SDK 36、target SDK 34、最低 API 27
-- UI 使用 Android framework Views；列表使用 AndroidX RecyclerView 1.4.0。
-- `gradle testDebugUnitTest` 运行 TAP、循环调度、PCM 缓存单元测试。
-- 每次 main 推送由 GitHub Actions 先运行单元测试，再构建签名 Release APK。后端代码变化还会触发 Android 模拟器 UI/AudioTrack 冒烟验收，并上传截图与结果记录。
-- 临时构建每次使用随机签名；不同构建之间安装时可能需要卸载旧版。
+## Loop 编辑器
 
-手动验收项目见 [BACKEND_ACCEPTANCE.md](BACKEND_ACCEPTANCE.md)。连接 Android 设备或模拟器后，可运行 `python3 tools/ui-smoke.py` 做 UI 与播放状态冒烟检查。该脚本不能代替耳机/扬声器的实际听音验收。
+JSON 根数组：
 
+```json
+[
+  {"type":"play","mode":"await","samples":[1,3],"vibration":true},
+  {"type":"wait","value":120,"unit":"bpm","numerator":1,"denominator":1}
+]
+```
 
+文本表示：
 
-### Optional iqonli-1 signing
+```text
+play,await,1+3~
+wait,120,bpm,1,1
+```
 
-The build workflow accepts `IQONLI_1_KEYSTORE_BASE64`, `IQONLI_1_STORE_PASSWORD`,
-`IQONLI_1_KEY_PASSWORD`, and `IQONLI_1_KEY_ALIAS` repository secrets. The first is
-base64 of the original keystore; alias must identify iqonli-1's existing key.
-Without the keystore secret, builds retain temporary signing. With it present,
-incomplete credentials fail the build rather than silently changing identity.
-No signing key is stored in source. Adding the secrets is deferred to the next round.
+关键词不区分大小写，逗号周围允许空白；`+` 分隔 Samples，末尾 `~` 表示振动。`play,await,~` 表示纯振动。兼容旧单 Sample 格式。确认前整批校验，非法内容不修改原 Loop；转换两次得到规范 JSON，记忆上次确认格式。Loop 文本不包含音频文件和音量配置。
 
-### Current regression checks
+## 构建与签名
 
-PLAY permits an empty Samples set (`play,await,~` for vibration only).
-Simultaneous vibration starts are merged into one CONFIRM pulse. Batch replacement
-only targets selected cards and validates prospective WAIT values before changing
-any card. Settings cache clearing preserves files and shared preferences containing
-Samples and Loop data. Device acceptance remains manual: overlapping previews,
-audible latency, haptic timing, native drag gestures, and high refresh rate visuals.
+JDK 17、Gradle 8.13、compileSdk 36、targetSdk 34、minSdk 27。原生 Java Views 与 AndroidX RecyclerView；使用原生 Material 风格控件。
 
+GitHub Actions 运行 `testDebugUnitTest`、Release 编译、APK 签名与版本验证后发布。正式构建必须提供四个 Actions secrets：
 
-### Editing history and Sample volume
+- `IQONLI_1_KEYSTORE_BASE64`：原始 JKS 的 Base64。
+- `IQONLI_1_STORE_PASSWORD`：密钥库密码。
+- `IQONLI_1_KEY_PASSWORD`：私钥密码。
+- `IQONLI_1_KEY_ALIAS`：JKS 内实际别名。
 
-Loop edits retain up to 100 undo steps in the current process. Activity recreation
-retains history without storing it in the Android saved-state Bundle. Continuous
-WAIT input commits on focus loss; drag, batch operations and Loop editor Apply
-each commit one snapshot. IDs and PLAY/WAIT memories are restored with the cards;
-new IDs remain monotonic. Editing after Undo discards the redo branch.
-
-Sample volume is independent of Loop history, defaults to 100, and controls both
-preview output and rendered stereo PCM. Original bundled and imported files are
-unchanged. Volume zero preserves BLOCK timing and vibration.
-
-Device checks for this build: numeric keyboard after switching the batch editor
-from PLAY to WAIT; outside-tap focus clearing; locked-play Add visibility; undo
-and redo of numeric edits, drag, deletion, copying and batch replacement; Sample
-volume sliders, numeric dialogs and previews; launcher icon masking. No emulator
-is started by the build workflow.
+不在源码保存密钥，不再自动回退临时签名。模拟器工作流仅允许手动触发，本轮没有运行模拟器。

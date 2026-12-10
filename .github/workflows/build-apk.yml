@@ -43,7 +43,7 @@ jobs:
           path: app/build/test-results/testDebugUnitTest/
           if-no-files-found: ignore
 
-      # Optional permanent identity; absent secrets keep the existing temporary signing flow.
+      # Formal releases require the permanent iqonli-1 signing identity.
       - name: Load iqonli-1 signing identity
         env:
           KEYSTORE_BASE64: ${{ secrets.IQONLI_1_KEYSTORE_BASE64 }}
@@ -53,7 +53,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [ -z "$KEYSTORE_BASE64" ]; then exit 0; fi
+          test -n "$KEYSTORE_BASE64"
           test -n "$STORE_PASSWORD" && test -n "$KEY_PASSWORD" && test -n "$KEY_ALIAS"
           KS_PATH="$RUNNER_TEMP/iqonli-1.jks"
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KS_PATH"
@@ -65,27 +65,6 @@ jobs:
             echo "EZBPM_KEY_ALIAS=$KEY_ALIAS"
           } >> "$GITHUB_ENV"
 
-      - name: Generate temporary signing key
-        if: env.EZBPM_KEYSTORE == ''
-        shell: bash
-        run: |
-          set -euo pipefail
-          KS_PATH="$RUNNER_TEMP/ezbpm-temporary.jks"
-          KS_PASS="$(openssl rand -hex 24)"
-          KEY_PASS="$(openssl rand -hex 24)"
-          echo "EZBPM_KEY_ALIAS=ezbpm-temporary" >> "$GITHUB_ENV"
-          echo "EZBPM_KEYSTORE=$KS_PATH" >> "$GITHUB_ENV"
-          echo "EZBPM_STORE_PASSWORD=$KS_PASS" >> "$GITHUB_ENV"
-          echo "EZBPM_KEY_PASSWORD=$KEY_PASS" >> "$GITHUB_ENV"
-          keytool -genkeypair -v \
-            -keystore "$KS_PATH" \
-            -storetype JKS \
-            -storepass "$KS_PASS" \
-            -keypass "$KEY_PASS" \
-            -alias ezbpm-temporary \
-            -keyalg RSA -keysize 2048 -validity 3650 \
-            -dname "CN=ezBPM Temporary Build, OU=IQ Online Studio, O=IQ Online Studio, C=US"
-
       - name: Build optimized release APK
         run: |
           gradle --no-daemon --stacktrace clean assembleRelease \
@@ -95,26 +74,48 @@ jobs:
             -PezbpmKeyPassword="$EZBPM_KEY_PASSWORD"
 
       - name: Rename APK
-        run: cp app/build/outputs/apk/release/app-release.apk "ezBPM-${GITHUB_RUN_NUMBER}.apk"
+        run: cp app/build/outputs/apk/release/app-release.apk "ezBPM-1.0.0.apk"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: ezBPM-apk
-          path: "ezBPM-${{ github.run_number }}.apk"
+          path: "ezBPM-1.0.0.apk"
           if-no-files-found: error
           retention-days: 14
 
-      - name: Publish temporary build release
+      - name: Verify release version and signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs ezBPM-1.0.0.apk
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging ezBPM-1.0.0.apk > "$RUNNER_TEMP/package-info.txt"
+          head -n 1 "$RUNNER_TEMP/package-info.txt" | grep "versionCode='1'" | grep "versionName='1.0.0'"
+
+      - name: Remove previous releases
+        if: contains(github.event.head_commit.message, '[release-1.0.0]')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          release_ids="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.tag_name != "1.0.0") | .id')"
+          while IFS= read -r release_id; do
+            if [ -n "$release_id" ]; then gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/$release_id"; sleep 1; fi
+          done <<< "$release_ids"
+
+      - name: Publish ezBPM 1.0.0
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: "build-${{ github.run_number }}"
-          name: "ezBPM build #${{ github.run_number }}"
-          prerelease: true
+          tag_name: "1.0.0"
+          name: "ezBPM 1.0.0"
+          target_commitish: "${{ github.sha }}"
+          fail_on_unmatched_files: true
+          prerelease: false
+          make_latest: true
           draft: false
           generate_release_notes: false
-          files: "ezBPM-${{ github.run_number }}.apk"
+          body: "ezBPM 1.0.0 — Tap Tempo and Loop. Signed with iqonli-1."
+          files: "ezBPM-1.0.0.apk"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-

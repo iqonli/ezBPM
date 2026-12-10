@@ -146,4 +146,21 @@ public class LoopPlaybackEngineTest {
             t.start();t.join();engine.resume();until(()->sink.count()>0);assertEquals(0,sink.ownerViolations);
         } finally {engine.release();until(()->sink.closed()==1);}
     }
+    @Test public void changingGainAffectsCurrentLongLoopWithoutReplacingItsTimeline() throws Exception {
+        float[] pcm = new float[48000]; Arrays.fill(pcm, .2f);
+        PcmSample[] bank = {new PcmSample(pcm, "long")};
+        DrumLoopRenderer.RenderedLoop audio = DrumLoopRenderer.render(Collections.singletonList(
+                new DrumLoopRenderer.Card(1, true, Collections.singletonList(0), true, false, null, null, null, null)), bank);
+        Fake sink = new Fake(); LoopPlaybackEngine engine = new LoopPlaybackEngine(() -> sink, null);
+        try {
+            engine.start(audio); sink.grant(960); until(() -> sink.count() == 960);
+            float[] gains = {0f}; engine.setSampleGains(gains); gains[0] = 1f;
+            sink.grant(2880); until(() -> sink.count() == 3840);
+            for (int j = 2880; j < 3840; j++) assertEquals(0, sink.get(j));
+            assertTrue(sink.get(0) > 0);
+            assertSame(audio, engine.getPlaybackPosition().loop);
+            assertEquals(0, sink.flushed()); assertEquals(0, sink.ownerViolations);
+        } finally { engine.release(); until(() -> sink.closed() == 1); }
+    }
 }
+

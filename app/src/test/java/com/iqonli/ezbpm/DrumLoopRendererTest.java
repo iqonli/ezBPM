@@ -250,5 +250,21 @@ public class DrumLoopRendererTest {
         assertEquals(.085f, half.left[0], .00001f); assertEquals(.17f, half.right[0], .00001f);
         assertEquals(0f, silent.left[0], 0f); assertEquals(Collections.singletonList(0), silent.vibrationFrames());
     }
+    @Test public void liveGainMatchesRerenderEvenForTailFoldedSeveralTimes() {
+        float[] source = new float[3000]; Arrays.fill(source, .1f);
+        PcmSample[] bank = {new PcmSample(source, "tail")};
+        java.util.List<DrumLoopRenderer.Card> plan = Arrays.asList(
+                new DrumLoopRenderer.Card(1, true, Collections.singletonList(0), false, false, null, null, null, null),
+                waitMs("20", "1", "1"));
+        DrumLoopRenderer.RenderedLoop muted = DrumLoopRenderer.render(plan, bank, new float[]{0f}, () -> false);
+        DrumLoopRenderer.RenderedLoop reference = DrumLoopRenderer.render(plan, bank, new float[]{.5f}, () -> false);
+        float[] output = new float[1920];
+        muted.readStereo(0, 960, output, new float[]{.5f}, new float[]{.5f});
+        for (int j = 0; j < 960; j++) {
+            assertEquals(reference.left[j], output[j * 2], .000001f);
+            assertEquals(reference.right[j], output[j * 2 + 1], .000001f);
+        }
+        assertEquals(960, muted.frameCount);
+    }
 }
 

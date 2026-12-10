@@ -30,23 +30,23 @@ public final class SettingsActivity extends Activity {
         body.setPadding(dp(12), dp(8), dp(12), dp(16));
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true); scroll.addView(body); setContentView(scroll);
-        Button back = button(body, "‹  Settings");
+        Button back = button(body, "‹  设置");
         back.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         back.setOnClickListener(v -> { feedback(v); finish(); });
         label(body, "ezBPM", 36);
         String version;
         try { version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
         catch (android.content.pm.PackageManager.NameNotFoundException impossible) { throw new IllegalStateException(impossible); }
-        label(body, "Version " + version, 14);
-        label(body, "Storage", 18);
+        label(body, "版本 " + version, 14);
+        label(body, "存储空间", 18);
         usage = label(body, "…", 14);
-        clear = button(body, "Clear cache");
+        clear = button(body, "清理缓存");
         clear.setOnClickListener(v -> {
             feedback(v);
-            new AlertDialog.Builder(this).setTitle("Clear cache?")
-                    .setMessage("Loop and imported Samples will be kept.")
+            new AlertDialog.Builder(this).setTitle("清理缓存？")
+                    .setMessage("保留Loop和已导入的Samples。")
                     .setNegativeButton(android.R.string.cancel, null)
-                    .setPositiveButton("Clear", (dialog, which) -> scan(true)).show();
+                    .setPositiveButton("清理", (dialog, which) -> scan(true)).show();
         });
         button(body, "GitHub").setOnClickListener(v -> {
             feedback(v);
@@ -68,9 +68,9 @@ public final class SettingsActivity extends Activity {
             long cache = size(getCacheDir()) + size(getCodeCacheDir());
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
-                usage.setText("Data: " + Formatter.formatFileSize(this, data)
-                        + "\nCache: " + Formatter.formatFileSize(this, cache)
-                        + (success ? "" : "\nSome cache files could not be removed."));
+                usage.setText("数据：" + Formatter.formatFileSize(this, data)
+                        + "\n缓存：" + Formatter.formatFileSize(this, cache)
+                        + (success ? "" : "\n部分缓存文件无法删除。"));
                 clear.setEnabled(true);
             });
         });

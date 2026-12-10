@@ -189,7 +189,7 @@ public class MainActivity extends Activity {
         pcmSamples = new PcmSample[8];
         previewPlayer = new SamplePreviewPlayer(message -> mainHandler.post(() -> {
             if (!isFinishing() && !isDestroyed()) {
-                Toast.makeText(this, "Preview failed: " + message, Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "试听失败：" + message, Toast.LENGTH_LONG).show();
             }
         }));
         tempoEngine = new TapTempoEngine();
@@ -202,7 +202,7 @@ public class MainActivity extends Activity {
             if (hotRenderTask != null) mainHandler.removeCallbacks(hotRenderTask);
             hotRenderTask = null;
             updatePlayback();
-            Toast.makeText(this, "Playback failed: " + message, Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "播放失败：" + message, Toast.LENGTH_LONG).show();
         }));
 
         if (state == null) {
@@ -282,16 +282,6 @@ public class MainActivity extends Activity {
         for (int i = old; i < size; i++) samples[i] = "Sample " + (i + 1);
     }
 
-    private void addSampleSlot() {
-        if (!editable()) return;
-        int slot = samples.length;
-        resizeSampleBank(slot + 1);
-        sampleBuiltIn[slot] = false;
-        saveProjectNow();
-        renderPage();
-        chooseSampleFile(slot);
-    }
-
     private boolean compact() { return getResources().getConfiguration().screenHeightDp < 480; }
 
     private void buildScreen() {
@@ -303,7 +293,7 @@ public class MainActivity extends Activity {
         loopEditorButton.setImageResource(R.drawable.ic_edit);
         loopEditorButton.setImageTintList(ColorStateList.valueOf(FG));
         loopEditorButton.setBackgroundResource(selectable());
-        loopEditorButton.setContentDescription("Edit Loop");
+        loopEditorButton.setContentDescription("编辑Loop");
         installHaptics(loopEditorButton, HAPTIC_ACTION);
         loopEditorButton.setOnClickListener(v -> showLoopEditor());
         bar.addView(loopEditorButton, lp(40, 40));
@@ -311,7 +301,7 @@ public class MainActivity extends Activity {
         settings.setImageResource(R.drawable.ic_settings);
         settings.setImageTintList(ColorStateList.valueOf(FG));
         settings.setBackgroundResource(selectable());
-        settings.setContentDescription("Settings");
+        settings.setContentDescription("设置");
         installHaptics(settings, HAPTIC_ACTION);
         settings.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
         bar.addView(settings, lp(48, 48));
@@ -320,7 +310,7 @@ public class MainActivity extends Activity {
         for (int i = 0; i < 2; i++) {
             final int index = i;
             LinearLayout cell = column(); cell.setBackgroundResource(selectable());
-            tabs[i] = label(i == 0 ? "Tap Tempo" : "Drum Machine", 14, MUTED);
+            tabs[i] = label(i == 0 ? "点击测速" : "鼓机", 14, MUTED);
             tabs[i].setGravity(Gravity.CENTER); tabs[i].setTypeface(Typeface.create("sans-serif-medium", 0));
             cell.addView(tabs[i], lp(-1, 0, 1));
             indicators[i] = new View(this); cell.addView(indicators[i], lp(-1, 3));
@@ -352,7 +342,7 @@ public class MainActivity extends Activity {
     private void buildTap() {
         FrameLayout tapSurface = new FrameLayout(this);
         tapSurface.setBackground(new RippleDrawable(ColorStateList.valueOf(0x182196F3), null, shape(WHITE, 0)));
-        tapSurface.setContentDescription("Tap tempo area");
+        tapSurface.setContentDescription("点击测速区域");
         pageHost.addView(tapSurface, new FrameLayout.LayoutParams(-1, -1));
         LinearLayout center = column(); center.setGravity(Gravity.CENTER);
         tapValue = label(stableBpm == null ? "TAP" : format(stableBpm), 88, FG);
@@ -449,32 +439,23 @@ public class MainActivity extends Activity {
         LinearLayout bank = column(); bank.setPadding(dp(12), dp(10), dp(12), dp(8)); bank.setBackgroundColor(WHITE);
         TextView bankTitle = label("Samples", 13, MUTED); bankTitle.setPadding(dp(4), 0, 0, 0);
         bank.addView(bankTitle, lp(-1, 24));
-        sampleButtons = new Button[samples.length];
-        HorizontalScrollView sampleScroll = new HorizontalScrollView(this);
-        sampleScroll.setHorizontalScrollBarEnabled(false);
+        sampleButtons = new Button[8];
         LinearLayout sampleRow = row();
-        for (int i = 0; i < samples.length; i++) {
+        for (int i = 0; i < 8; i++) {
             final int sample = i;
-            Button b = button(String.valueOf(i + 1), false);
-            sampleButtons[i] = b; b.setTextSize(17); b.setPadding(0, 0, 0, 0);
+            Button b = button(String.valueOf(i + 1), false); sampleButtons[i] = b; b.setTextSize(17); b.setPadding(0, 0, 0, 0);
             installHaptics(b, HAPTIC_ACTION);
-            b.setContentDescription("Sample " + (i + 1) + ", " + samples[i] + ", tap to import, hold to reset");
-            sampleRow.addView(b, samples.length <= 8 ? lp(0, 48, 1) : lp(48, 48));
+            b.setContentDescription("Sample " + (i + 1) + "，" + samples[i] + "，点击导入，长按恢复内置Sample");
+            sampleRow.addView(b, lp(0, 48, 1));
             b.setOnClickListener(v -> { if (editable()) chooseSampleFile(sample); });
             b.setOnLongClickListener(v -> { if (editable()) { performHaptic(v, HAPTIC_LONG_PRESS); resetSample(sample); } return true; });
         }
-        Button addSample = button("+", false);
-        addSample.setContentDescription("Add Sample slot");
-        addSample.setOnClickListener(v -> { performHaptic(v, HAPTIC_ACTION); addSampleSlot(); });
-        sampleRow.addView(addSample, lp(48, 48));
-        sampleScroll.addView(sampleRow, new HorizontalScrollView.LayoutParams(samples.length <= 8 ? -1 : -2, -2));
-        bank.addView(sampleScroll, lp(-1, 48));
-        strip.addView(bank, compact() ? lp(0, -2, 1) : lp(-1, -2));
+        bank.addView(sampleRow); strip.addView(bank, compact() ? lp(0, -2, 1) : lp(-1, -2));
         if (!compact()) divider(strip);
 
         LinearLayout transport = column(); transport.setPadding(dp(12), dp(8), dp(12), dp(10)); transport.setBackgroundColor(WHITE);
         LinearLayout controls = row();
-        renderButton = button(locked ? "Locked" : "Live Render", false); swap(renderButton);
+        renderButton = button(locked ? "锁定" : "热渲染", false); swap(renderButton);
         installHaptics(renderButton, HAPTIC_TOGGLE);
         controls.addView(renderButton, lp(0, 48, 1));
         playButton = button(playing ? "Stop" : "Play loop", true); playIcon(playButton);
@@ -483,7 +464,7 @@ public class MainActivity extends Activity {
         strip.addView(transport, compact() ? lp(0, -2, 1) : lp(-1, -2));
         renderButton.setOnClickListener(v -> {
             if (playing) return;
-            locked = !locked; renderButton.setText(locked ? "Locked" : "Live Render"); swap(renderButton);
+            locked = !locked; renderButton.setText(locked ? "锁定" : "热渲染"); swap(renderButton);
             saveProjectDebounced(); updatePlayback();
         });
         playButton.setOnClickListener(v -> {
@@ -515,7 +496,7 @@ public class MainActivity extends Activity {
         multiActionButtons = new ImageButton[4];
         int[] icons = {R.drawable.ic_delete_fab, R.drawable.ic_copy, R.drawable.ic_edit, R.drawable.ic_check_box};
         int[] colors = {0xFFD32F2F, 0xFF4CAF50, BLUE, BLUE};
-        String[] descriptions = {"Delete selected cards", "Copy selected cards", "Batch replace", "Select all cards"};
+        String[] descriptions = {"删除已选卡片", "复制已选卡片", "批量替换", "全选"};
         for (int i = 0; i < multiActionButtons.length; i++) {
             final int action = i;
             ImageButton button = new ImageButton(this);
@@ -590,7 +571,7 @@ public class MainActivity extends Activity {
             type.setText(play ? "PLAY" : "WAIT");
         };
         LinearLayout firstTitle = row();
-        firstTitle.addView(label("Match all selected", 14, FG), lp(0, 40, 1));
+        firstTitle.addView(label("将所有选中的", 14, FG), lp(0, 40, 1));
         type.setOnClickListener(v -> {
             match.play = !match.play;
             replacement.play = match.play;
@@ -599,16 +580,16 @@ public class MainActivity extends Activity {
         firstTitle.addView(type, lp(104, 40));
         content.addView(firstTitle);
         content.addView(matchArea);
-        TextView replaceLabel = label("Replace with", 14, FG);
+        TextView replaceLabel = label("替换为", 14, FG);
         replaceLabel.setPadding(0, dp(12), 0, dp(6));
         content.addView(replaceLabel);
         content.addView(replacementArea);
-        Button apply = button("Replace", true);
+        Button apply = button("替换", true);
         content.addView(apply, lp(-1, 48));
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.addView(content, new ScrollView.LayoutParams(-1, -2));
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Batch replace").setView(scroll).create();
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("批量替换").setView(scroll).create();
         rebuild.run();
         apply.setOnClickListener(v -> {
             try {
@@ -630,7 +611,7 @@ public class MainActivity extends Activity {
                 if (applyBatchReplacement(card, replacement)) { changed++; rememberCard(card); }
             }
             if (matched == 0) {
-                Toast.makeText(this, "No selected cards matched", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, "没有匹配的已选卡片", Toast.LENGTH_SHORT).show();
                 return;
             }
             adapter.notifyDataSetChanged();
@@ -653,13 +634,13 @@ public class MainActivity extends Activity {
                 spec.mode = spec.mode < 0 ? 0 : spec.mode == 0 ? 1 : -1;
                 mode.setText(batchModeName(spec.mode));
             });
-            modeLine.addView(label("Mode", 13, MUTED), lp(0, 40, 1));
+            modeLine.addView(label("模式", 13, MUTED), lp(0, 40, 1));
             modeLine.addView(mode, lp(112, 40));
             panel.addView(modeLine);
 
             ArrayList<Button> sampleChoices = new ArrayList<>();
             int columns = 4;
-            int rows = Math.max(1, (samples.length + columns - 1) / columns);
+            int rows = 2;
             for (int y = 0; y < rows; y++) {
                 LinearLayout line = row();
                 for (int x = 0; x < columns; x++) {
@@ -685,7 +666,7 @@ public class MainActivity extends Activity {
 
             LinearLayout vibrationLine = row();
             Switch enabled = new Switch(this);
-            enabled.setText(replacement ? "Replace vibration" : "Match vibration");
+            enabled.setText(replacement ? "替换振动" : "匹配振动");
             enabled.setTextSize(13);
             enabled.setChecked(spec.vibrationEnabled);
             Button state = button(batchVibrationName(spec.vibrationValue), spec.vibrationValue);
@@ -705,9 +686,9 @@ public class MainActivity extends Activity {
             panel.addView(vibrationLine);
         } else {
             LinearLayout line = row();
-            EditText value = input(spec.value, "WAIT value");
-            EditText numerator = input(spec.numerator, "Numerator");
-            EditText denominator = input(spec.denominator, "Denominator");
+            EditText value = input(spec.value, "WAIT数值");
+            EditText numerator = input(spec.numerator, "分子");
+            EditText denominator = input(spec.denominator, "分母");
             value.setTextSize(14); numerator.setTextSize(14); denominator.setTextSize(14);
             value.setGravity(Gravity.CENTER);
             line.addView(value, lp(0, 44, 1));
@@ -745,7 +726,7 @@ public class MainActivity extends Activity {
         button.setTextColor(WHITE);
     }
 
-    private String batchVibrationName(boolean enabled) { return enabled ? "Vibration: On" : "Vibration: Off"; }
+    private String batchVibrationName(boolean enabled) { return enabled ? "振动：开" : "振动：关"; }
     private String batchModeName(int mode) { return mode < 0 ? "NONE" : mode == 0 ? "AWAIT" : "BLOCK"; }
 
     static boolean matchesBatch(CardItem card, BatchSpec spec) {
@@ -809,7 +790,7 @@ public class MainActivity extends Activity {
         if (addButton == null) return;
         addButton.setImageResource(R.drawable.ic_add);
         addButton.setBackground(new RippleDrawable(ColorStateList.valueOf(0x55FFFFFF), shape(ACCENT, 28), null));
-        addButton.setContentDescription("Add card");
+        addButton.setContentDescription("在底部添加卡片");
         addButton.setEnabled(editable());
         addButton.setVisibility(multiSelectMode ? View.GONE : View.VISIBLE);
         if (multiActionStack != null) {
@@ -917,7 +898,7 @@ public class MainActivity extends Activity {
             h.content.removeAllViews();
             CardItem item = cards.get(p);
             h.watermark.setText(item.play ? "PLAY" : "WAIT");
-            h.drag.setContentDescription((item.play ? "PLAY" : "WAIT") + " , card " + item.id);
+            h.drag.setContentDescription((item.play ? "PLAY" : "WAIT") + "，卡片 " + item.id);
             h.card.setOnLongClickListener(v -> {
                 if (!editable()) return false;
                 if (multiSelectMode) toggleCardSelection(item.id); else enterMultiSelect(item.id);
@@ -1184,7 +1165,7 @@ public class MainActivity extends Activity {
         LinearLayout samplesGrid = column();
         ArrayList<Button> choices = new ArrayList<>();
         int columns = 4;
-        int rows = Math.max(1, (samples.length + columns - 1) / columns);
+        int rows = 2;
         for (int y = 0; y < rows; y++) {
             LinearLayout line = row();
             for (int x = 0; x < columns; x++) {
@@ -1221,16 +1202,15 @@ public class MainActivity extends Activity {
             }
             samplesGrid.addView(line);
         }
-        FrameLayout layout = new FrameLayout(this) {
-            @Override protected void onMeasure(int widthSpec, int heightSpec) {
-                int cellWidth = sampleButtons.length > 0 && sampleButtons[0] != null
-                        ? sampleButtons[0].getMeasuredWidth() : 0;
-                if (cellWidth <= 0) cellWidth = Math.max(1, (pageHost.getMeasuredWidth() - dp(24)) / Math.max(8, samples.length));
-                samplesGrid.getLayoutParams().width = cellWidth * columns;
-                super.onMeasure(widthSpec, heightSpec);
+        FrameLayout layout=new FrameLayout(this) {
+            @Override protected void onMeasure(int widthSpec,int heightSpec) {
+                int cellWidth=sampleButtons[0].getMeasuredWidth();
+                if(cellWidth<=0)cellWidth=Math.max(1,(pageHost.getMeasuredWidth()-dp(24))/8);
+                samplesGrid.getLayoutParams().width=cellWidth*4;
+                super.onMeasure(widthSpec,heightSpec);
             }
         };
-        layout.addView(samplesGrid, new FrameLayout.LayoutParams(dp(192), dp(rows * 48), Gravity.TOP | Gravity.END));
+        layout.addView(samplesGrid,new FrameLayout.LayoutParams(dp(192),dp(96),Gravity.TOP|Gravity.END));
         Button mode = textButton(item.block ? "BLOCK" : "AWAIT");
         swap(mode); installHaptics(mode, HAPTIC_TOGGLE);
         mode.setOnClickListener(v -> {
@@ -1240,7 +1220,7 @@ public class MainActivity extends Activity {
         });
         FrameLayout.LayoutParams modePosition = new FrameLayout.LayoutParams(dp(112), dp(48), Gravity.TOP | Gravity.START);
         modePosition.topMargin = dp(48); layout.addView(mode, modePosition);
-        card.addView(layout, lp(-1, Math.max(96, rows * 48)));
+        card.addView(layout, lp(-1, 96));
     }
 
     private void updatePlaySampleButton(Button button, boolean selected, boolean vibration) {
@@ -1262,15 +1242,15 @@ public class MainActivity extends Activity {
         if (previewPlayer == null || slot < 0 || slot >= pcmSamples.length) return;
         PcmSample sample = pcmSamples[slot];
         if (sample != null) previewPlayer.play(sample);
-        else Toast.makeText(this, "Sample is still loading", Toast.LENGTH_SHORT).show();
+        else Toast.makeText(this, "Sample仍在载入", Toast.LENGTH_SHORT).show();
     }
 
     private void buildWait(LinearLayout card, CardItem item) {
         LinearLayout line=row();
-        EditText value=input(item.value,"BPM or milliseconds");value.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+        EditText value=input(item.value,"速度或毫秒值");value.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
         line.addView(value,lp(0,48,1));
         Button unit=textButton(item.unit);unit.setPadding(dp(6),0,dp(4),0);swap(unit);installHaptics(unit,HAPTIC_TOGGLE);line.addView(unit,lp(84,48));
-        EditText numerator=input(item.numerator,"Numerator"),denominator=input(item.denominator,"Denominator");
+        EditText numerator=input(item.numerator,"分子"),denominator=input(item.denominator,"分母");
         line.addView(numerator,lp(54,48));
         TextView slash=label("/",18,MUTED);slash.setGravity(Gravity.CENTER);line.addView(slash,lp(18,48));
         line.addView(denominator,lp(54,48));card.addView(line,lp(-1,48));
@@ -1300,7 +1280,7 @@ public class MainActivity extends Activity {
     private void cardActions(CardHolder h) {
         int p = h.getBindingAdapterPosition(); if (p < 0 || !editable()) return;
         new AlertDialog.Builder(this).setTitle(cards.get(p).play ? "PLAY" : "WAIT")
-                .setItems(new String[]{"Move up", "Move down", "Delete"}, (d, action) -> {
+                .setItems(new String[]{"上移", "下移", "删除"}, (d, action) -> {
                     int current = h.getBindingAdapterPosition(); if (current < 0 || !editable()) return;
                     if (action == 2) {
                         cards.remove(current); adapter.notifyItemRemoved(current);
@@ -1318,7 +1298,7 @@ public class MainActivity extends Activity {
     }
     private void showAdd() {
         if (!editable()) return;
-        new AlertDialog.Builder(this).setTitle("Add")
+        new AlertDialog.Builder(this).setTitle("添加")
                 .setItems(new String[]{"PLAY", "WAIT"}, (d, which) -> {
                     performHaptic(getWindow().getDecorView(), HAPTIC_TOGGLE);
                     if (!editable()) return;
@@ -1409,7 +1389,7 @@ public class MainActivity extends Activity {
                 source = BuiltInSamples.materialize(this, index);
                 decoded = AudioSampleDecoder.decodeFile(this, source, BuiltInSamples.NAMES[index]);
             } catch (Exception error) {
-                failure = error.getMessage() == null ? "Unable to decode built-in Sample" : error.getMessage();
+                failure = error.getMessage() == null ? "无法解码原始采样" : error.getMessage();
             }
             final PcmSample loaded = decoded;
             final File original = source;
@@ -1422,12 +1402,12 @@ public class MainActivity extends Activity {
                 }
                 if (loaded == null) {
                     pcmSamples[index] = BuiltInSamples.create(index);
-                    Toast.makeText(this, "Failed to restore built-in Sample: " + errorMessage, Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, "恢复原始Sample失败：" + errorMessage, Toast.LENGTH_LONG).show();
                 } else {
                     pcmSamples[index] = loaded;
                     sampleSourceFiles[index] = original;
                     updateSampleDescriptions();
-                    Toast.makeText(this, "Sample " + (index + 1) + " restored", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, "Sample " + (index + 1) + " 已恢复原始采样", Toast.LENGTH_SHORT).show();
                 }
                 saveProjectNow();
                 scheduleHotRender();
@@ -1551,8 +1531,8 @@ public class MainActivity extends Activity {
         try { startActivityForResult(intent, 100); }
         catch (android.content.ActivityNotFoundException e) {
             importing = -1;
-            new AlertDialog.Builder(this).setMessage("No compatible file picker is available")
-                    .setPositiveButton("OK", (dialog, which) -> performHaptic(getWindow().getDecorView(), HAPTIC_CONFIRM)).show();
+            new AlertDialog.Builder(this).setMessage("系统没有可用的文件选择器")
+                    .setPositiveButton("确定", (dialog, which) -> performHaptic(getWindow().getDecorView(), HAPTIC_CONFIRM)).show();
         }
     }
     @Override protected void onActivityResult(int request, int result, Intent data) {
@@ -1576,7 +1556,7 @@ public class MainActivity extends Activity {
                     if (token == currentSampleGeneration(slot)) PcmSampleStore.save(getFilesDir(), slot, decoded);
                 }
             } catch (Exception error) {
-                failure = error.getMessage() == null ? "Unknown decode or cache error" : error.getMessage();
+                failure = error.getMessage() == null ? "未知解码或缓存错误" : error.getMessage();
                 decoded = null;
             }
             final PcmSample loaded = decoded;
@@ -1586,7 +1566,7 @@ public class MainActivity extends Activity {
                 sampleJobs--;
                 if (token != currentSampleGeneration(slot)) { samplesSettled(); return; }
                 if (loaded == null) {
-                    Toast.makeText(this, "Audio import failed: " + errorMessage, Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, "音频导入失败：" + errorMessage, Toast.LENGTH_LONG).show();
                     samplesSettled(); return;
                 }
                 pcmSamples[slot] = loaded;
@@ -1597,8 +1577,8 @@ public class MainActivity extends Activity {
                 updateSampleDescriptions();
                 saveProjectNow();
                 scheduleHotRender();
-                String message = "Loaded Sample " + (slot + 1);
-                if (loaded.truncated) message += " (truncated to 15 seconds)";
+                String message = "已载入Sample " + (slot + 1);
+                if (loaded.truncated) message += "（已截取前 15 秒）";
                 Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
                 samplesSettled();
             });
@@ -1616,7 +1596,7 @@ public class MainActivity extends Activity {
         } catch (RuntimeException ignored) {
             // A provider may omit optional display-name metadata.
         }
-        return name == null ? "Audio" : name;
+        return name == null ? "音频" : name;
     }
 
     private void loadSavedSamples() {
@@ -1656,7 +1636,7 @@ public class MainActivity extends Activity {
                         }
                     }
                 } catch (Exception error) {
-                    failure = error.getMessage() == null ? "Sample load failed" : error.getMessage();
+                    failure = error.getMessage() == null ? "无法载入Sample" : error.getMessage();
                     if (index < BuiltInSamples.NAMES.length && (requestedBuiltIn || savedUri == null || savedUri.isEmpty())) {
                         decoded = BuiltInSamples.create(index);
                         useBuiltIn = true;
@@ -1687,15 +1667,15 @@ public class MainActivity extends Activity {
                             sampleSourceFiles[index] = null;
                         }
                         if (loaded.truncated) {
-                            Toast.makeText(this, "Sample " + (index + 1) + " truncated to 15 seconds",
+                            Toast.makeText(this, "Sample " + (index + 1) + " 已截取前 15 秒",
                                     Toast.LENGTH_SHORT).show();
                         }
                         if (errorMessage != null && restoredBuiltIn && original == null) {
-                            Toast.makeText(this, "Built-in Sample load failed; using generated fallback: " + errorMessage,
+                            Toast.makeText(this, "原始采样载入失败，暂用合成Sample：" + errorMessage,
                                     Toast.LENGTH_LONG).show();
                         }
                     } else if (errorMessage != null) {
-                        Toast.makeText(this, "Sample " + (index + 1) + " load failed: " + errorMessage,
+                        Toast.makeText(this, "Sample " + (index + 1) + " 载入失败：" + errorMessage,
                                 Toast.LENGTH_LONG).show();
                     }
                     updateSampleDescriptions();
@@ -1718,7 +1698,7 @@ public class MainActivity extends Activity {
     private void updateSampleDescriptions() {
         for (int i = 0; i < sampleButtons.length; i++) {
             if (sampleButtons[i] != null) {
-                sampleButtons[i].setContentDescription("Sample " + (i + 1) + ", " + samples[i] + ", tap to import, hold to reset");
+                sampleButtons[i].setContentDescription("Sample " + (i + 1) + ", " + samples[i] + "，点击导入，长按恢复内置Sample");
             }
         }
     }
@@ -1837,7 +1817,7 @@ public class MainActivity extends Activity {
             project.put("cards", savedCards);
             ProjectStore.save(this, project.toString());
         } catch (Exception ignored) {
-            Toast.makeText(this, "Failed to save project", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "工程保存失败", Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -1940,7 +1920,7 @@ public class MainActivity extends Activity {
             try {
                 rendered = DrumLoopRenderer.render(plan, bank, () -> generation != renderGeneration.get());
             } catch (Exception error) {
-                failure = error.getMessage() == null ? "Invalid playback plan" : error.getMessage();
+                failure = error.getMessage() == null ? "播放计划无效" : error.getMessage();
             }
             final DrumLoopRenderer.RenderedLoop result = rendered;
             final String errorMessage = failure;
@@ -1954,7 +1934,7 @@ public class MainActivity extends Activity {
                         playing = false;
                         updatePlayback();
                     }
-                    if (startWhenReady) Toast.makeText(this, "Unable to render loop: " + errorMessage, Toast.LENGTH_LONG).show();
+                    if (startWhenReady) Toast.makeText(this, "无法渲染循环：" + errorMessage, Toast.LENGTH_LONG).show();
                     return;
                 }
                 if (startWhenReady) {
@@ -1965,7 +1945,7 @@ public class MainActivity extends Activity {
                     } catch (RuntimeException error) {
                         playing = false;
                         updatePlayback();
-                        Toast.makeText(this, "Unable to start audio: " + error.getMessage(), Toast.LENGTH_LONG).show();
+                        Toast.makeText(this, "无法启动音频：" + error.getMessage(), Toast.LENGTH_LONG).show();
                     }
                 } else if (loopPlayer.isRunning()) {
                     loopPlayer.updateLoop(result);
@@ -2178,12 +2158,12 @@ public class MainActivity extends Activity {
         content.addView(scroll, lp(-1, compact() ? 240 : 300));
 
         LinearLayout actions = row();
-        Button convert = button("Convert", false), copy = button("Copy", false), paste = button("Paste", false), confirm = button("Apply", false);
+        Button convert = button("转换", false), copy = button("复制", false), paste = button("粘贴", false), confirm = button("确认", false);
         actions.addView(convert, lp(0, 48, 1)); actions.addView(copy, lp(0, 48, 1));
         actions.addView(paste, lp(0, 48, 1)); actions.addView(confirm, lp(0, 48, 1));
         content.addView(actions, lp(-1, 48));
 
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Edit Loop").setView(content).create();
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("编辑Loop").setView(content).create();
         ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         convert.setOnClickListener(v -> {
             try {
@@ -2207,7 +2187,7 @@ public class MainActivity extends Activity {
                 for (LoopFormatCodec.Command command : parsed.commands) {
                     if (command.play) {
                         for (int sample : command.samples) {
-                            if (sample > samples.length) throw new IllegalArgumentException("Sample " + sample + " does not exist. Add the Sample slot first.");
+                            if (sample > samples.length) throw new IllegalArgumentException("Sample " + sample + " 不存在。");
                         }
                     }
                     CardItem item = new CardItem(stagedNextId++, command.play);

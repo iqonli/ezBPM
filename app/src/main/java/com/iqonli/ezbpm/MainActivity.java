@@ -48,6 +48,7 @@ import android.widget.ScrollView;
 import android.widget.LinearLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 import android.widget.Switch;
 
 import org.json.JSONArray;

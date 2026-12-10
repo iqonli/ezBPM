@@ -1244,7 +1244,7 @@ public class MainActivity extends Activity {
     }
 
     private void updatePlaySampleButton(Button button, boolean selected, boolean vibration) {
-        int color = selected ? (vibration ? 0xFF9C27B0 : ACCENT) : (vibration ? 0xFFE4D7E7 : 0xFFEEEEEE);
+        int color = selected ? (vibration ? 0xFF9C27B0 : ACCENT) : (vibration ? 0xFFE4D6E7 : 0xFFEEEEEE);
         button.setBackgroundTintList(ColorStateList.valueOf(color));
         button.setTextColor(selected ? WHITE : FG);
     }

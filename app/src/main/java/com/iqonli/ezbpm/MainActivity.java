@@ -89,6 +89,10 @@ public class MainActivity extends Activity {
     private File[] sampleSourceFiles = new File[8];
     private long nextId = 1;
     private boolean drumPage, swing, locked, playing;
+    private EditHistory<LoopSnapshot> history;
+    private boolean restoringHistory;
+    private ImageButton undoButton, redoButton, selectionBack;
+    private final android.content.SharedPreferences.OnSharedPreferenceChangeListener volumeListener = this::onVolumesChanged;
     private int importing = -1, taps;
     private Double stableBpm;
     private FrameLayout pageHost;
@@ -121,7 +125,7 @@ public class MainActivity extends Activity {
     private int[] sampleShades = {-1,-1,-1,-1,-1,-1,-1,-1};
     private final Choreographer.FrameCallback visualFrameCallback = new Choreographer.FrameCallback() {
         @Override public void doFrame(long frameTimeNanos) {
-            if (!playing || !drumPage || isFinishing() || isDestroyed()) return;
+            if (!feedbackResumed || !playing || !drumPage || isFinishing() || isDestroyed()) return;
             updatePlaybackVisuals();
             Choreographer.getInstance().postFrameCallback(this);
         }
@@ -245,11 +249,17 @@ public class MainActivity extends Activity {
         getWindow().setStatusBarColor(BLUE);
         getWindow().setNavigationBarColor(BLUE);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        Object retained = getLastNonConfigurationInstance();
+        if (retained instanceof EditHistory<?>) history = (EditHistory<LoopSnapshot>) retained;
+        else history = new EditHistory<>(snapshot(), 100);
+        commitHistory();
         buildScreen();
+        SampleVolumes.preferences(this).registerOnSharedPreferenceChangeListener(volumeListener);
         loadSavedSamples();
     }
 
     @Override protected void onSaveInstanceState(Bundle out) {
+        commitHistory();
         super.onSaveInstanceState(out);
         out.putBoolean("drum", drumPage); out.putBoolean("swing", swing); out.putBoolean("locked", locked);
         out.putBoolean("playing", playing); out.putInt("taps", taps); out.putLong("nextId", nextId);
@@ -293,9 +303,14 @@ public class MainActivity extends Activity {
         root = column(); root.setBackgroundColor(BG); root.setFocusableInTouchMode(true);
         int barHeight = compact() ? 48 : 56;
         LinearLayout bar = row(); bar.setPadding(dp(16), 0, dp(12), 0); bar.setBackgroundColor(0xFFFAFAFA);
+        selectionBack = headerButton(R.drawable.ic_back, "取消多选", v -> exitMultiSelect());
+        selectionBack.setVisibility(View.GONE); bar.addView(selectionBack, lp(48, 48));
         TextView title = label("ezBPM", 20, 0xDE000000);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         bar.addView(title, lp(0, barHeight, 1));
+        undoButton = headerButton(R.drawable.ic_undo, "撤销", v -> restoreHistory(false));
+        redoButton = headerButton(R.drawable.ic_redo, "重做", v -> restoreHistory(true));
+        bar.addView(undoButton, lp(48, 48)); bar.addView(redoButton, lp(48, 48));
         loopEditorButton = new ImageButton(this);
         loopEditorButton.setImageResource(R.drawable.ic_edit);
         loopEditorButton.setPadding(dp(12), dp(12), dp(12), dp(12));
@@ -319,7 +334,7 @@ public class MainActivity extends Activity {
         for (int i = 0; i < 2; i++) {
             final int index = i;
             LinearLayout cell = column(); cell.setBackgroundResource(selectable());
-            tabs[i] = label(i == 0 ? "点击测速" : "鼓机", 14, MUTED);
+            tabs[i] = label(i == 0 ? "Tap Tempo" : "Loop", 14, MUTED);
             tabs[i].setGravity(Gravity.CENTER); tabs[i].setTypeface(Typeface.create("sans-serif-medium", 0));
             cell.addView(tabs[i], lp(-1, 0, 1));
             indicators[i] = new View(this); cell.addView(indicators[i], lp(-1, 3));
@@ -335,6 +350,7 @@ public class MainActivity extends Activity {
     private void renderPage() {
         pageHost.removeAllViews(); tapValue = null; beatMarks = null;
         if (loopEditorButton != null) loopEditorButton.setVisibility(drumPage ? View.VISIBLE : View.GONE);
+        updateHistoryButtons();
         for (int i = 0; i < 2; i++) {
             boolean active = drumPage == (i == 1);
             tabs[i].setTextColor(active ? BLUE : MUTED);
@@ -569,7 +585,7 @@ public class MainActivity extends Activity {
         if (!editable() || !multiSelectMode || selectedCardIds.isEmpty()) return;
         BatchSpec match = new BatchSpec();
         BatchSpec replacement = new BatchSpec();
-        LinearLayout content = column();
+        LinearLayout content = new FocusLayout(this);
         content.setPadding(dp(12), 0, dp(12), dp(8));
         Button type = textButton("PLAY"); swap(type);
         LinearLayout matchArea = column();
@@ -585,16 +601,20 @@ public class MainActivity extends Activity {
             type.setText(play ? "PLAY" : "WAIT");
         };
         LinearLayout firstTitle = row();
-        firstTitle.addView(label("将所有的", 14, FG), lp(-2, 48));
+        TextView matchLabel = label("将所有的", 14, FG); matchLabel.setTypeface(null, Typeface.BOLD);
+        firstTitle.addView(matchLabel, lp(-2, 48));
+        final AlertDialog[] batchDialog = {null};
         type.setOnClickListener(v -> {
             match.play = !match.play;
             replacement.play = match.play;
             rebuild.run();
+            if (batchDialog[0] != null) FocusLayout.enableIme(batchDialog[0]);
         });
         firstTitle.addView(type, lp(112, 48));
         content.addView(firstTitle);
         content.addView(matchArea);
         TextView replaceLabel = label("替换为", 14, FG);
+        replaceLabel.setTypeface(null, Typeface.BOLD);
         replaceLabel.setPadding(0, dp(12), 0, dp(6));
         content.addView(replaceLabel);
         content.addView(replacementArea);
@@ -603,7 +623,8 @@ public class MainActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.addView(content, new ScrollView.LayoutParams(-1, -2));
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("批量替换").setView(scroll).create();
+        AlertDialog dialog = FocusDialog.editor(this, "批量替换", scroll);
+        batchDialog[0] = dialog;
         rebuild.run();
         apply.setOnClickListener(v -> {
             try {
@@ -630,10 +651,12 @@ public class MainActivity extends Activity {
             }
             adapter.notifyDataSetChanged();
             if (changed > 0) onProjectEdited();
+            exitMultiSelect();
             performHaptic(apply, HAPTIC_CONFIRM);
             dialog.dismiss();
         });
-        dialog.show();
+        dialog.show(); FocusLayout.enableIme(dialog);
+        content.requestFocus();
     }
 
     private void buildBatchSpecCard(LinearLayout parent, BatchSpec spec, boolean replacement) {
@@ -790,12 +813,14 @@ public class MainActivity extends Activity {
     }
 
     private void updateFab() {
+        if (selectionBack != null) selectionBack.setVisibility(multiSelectMode ? View.VISIBLE : View.GONE);
+        updateHistoryButtons();
         if (addButton == null) return;
         addButton.setImageResource(R.drawable.ic_add);
         addButton.setBackground(new RippleDrawable(ColorStateList.valueOf(0x55FFFFFF), shape(ACCENT, 28), null));
         addButton.setContentDescription("在底部添加卡片");
         addButton.setEnabled(editable());
-        addButton.setVisibility(multiSelectMode ? View.GONE : View.VISIBLE);
+        addButton.setVisibility(multiSelectMode || !editable() ? View.GONE : View.VISIBLE);
         if (multiActionStack != null) {
             multiActionStack.setVisibility(multiSelectMode ? View.VISIBLE : View.GONE);
             for (ImageButton button : multiActionButtons) {
@@ -861,7 +886,7 @@ public class MainActivity extends Activity {
         if (loopEditorButton != null) loopEditorButton.setEnabled(editable());
         updateSampleButtonInteraction();
         updateFab();
-        if (adapter != null) adapter.notifyDataSetChanged();
+        if (adapter != null && !(getCurrentFocus() instanceof EditText)) adapter.notifyDataSetChanged();
         syncVisualUpdates();
     }
 
@@ -1178,7 +1203,7 @@ public class MainActivity extends Activity {
         if(dropPanel!=null&&dropPanel.getParent() instanceof ViewGroup)((ViewGroup)dropPanel.getParent()).removeView(dropPanel);
         if(dragOwner!=null)dragOwner.itemView.setAlpha(editable()?1f:.55f);
         dragOwner=null;dragVisualLayer=null;ghost=null;fabGhost=null;dropPanel=null;draggedId=NO_CARD;hoverAction=0;releaseAction=0;dragOriginalPosition=-1;
-        if(addButton!=null)addButton.setVisibility(View.VISIBLE);
+        if(addButton!=null)updateFab();
     }
     @Override protected void onResume(){
         super.onResume();
@@ -1280,7 +1305,7 @@ public class MainActivity extends Activity {
     private void playSamplePreview(int slot) {
         if (previewPlayer == null || slot < 0 || slot >= pcmSamples.length) return;
         PcmSample sample = pcmSamples[slot];
-        if (sample != null) previewPlayer.play(sample);
+        if (sample != null) previewPlayer.play(sample, SampleVolumes.read(this)[slot] / 100f);
         else Toast.makeText(this, "Sample仍在载入", Toast.LENGTH_SHORT).show();
     }
 
@@ -1295,9 +1320,11 @@ public class MainActivity extends Activity {
         line.addView(denominator,lp(54,48));card.addView(line,lp(-1,48));
         TextView result=label("",13,MUTED);result.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
         card.addView(result,lp(-1,24));waitResult(item,result);
-        watch(value,x->{item.value=x;waitResult(item,result);rememberCard(item);onProjectEdited();});
-        watch(numerator,x->{item.numerator=x;waitResult(item,result);rememberCard(item);onProjectEdited();});
-        watch(denominator,x->{item.denominator=x;waitResult(item,result);rememberCard(item);onProjectEdited();});
+        for (EditText field : new EditText[]{value, numerator, denominator})
+            field.setOnFocusChangeListener((view, focused) -> { if (!focused) commitHistory(); });
+        watch(value,x->{item.value=x;waitResult(item,result);rememberCard(item);onWaitEdited();});
+        watch(numerator,x->{item.numerator=x;waitResult(item,result);rememberCard(item);onWaitEdited();});
+        watch(denominator,x->{item.denominator=x;waitResult(item,result);rememberCard(item);onWaitEdited();});
         unit.setOnClickListener(v->{if(!editable())return;item.unit=item.unit.equals("BPM")?"ms":"BPM";unit.setText(item.unit);swap(unit);waitResult(item,result);rememberCard(item);onProjectEdited();});
     }
 
@@ -1461,7 +1488,7 @@ public class MainActivity extends Activity {
         meterGeneration.incrementAndGet();
         Choreographer choreographer = Choreographer.getInstance();
         choreographer.removeFrameCallback(visualFrameCallback);
-        if(playing&&drumPage&&sampleButtons.length>0&&sampleButtons[0]!=null){
+        if(feedbackResumed&&playing&&drumPage&&sampleButtons.length>0&&sampleButtons[0]!=null){
             for(int i=0;i<sampleShades.length;i++)sampleShades[i]=-1;
             choreographer.postFrameCallback(visualFrameCallback);
             return;
@@ -1867,7 +1894,79 @@ public class MainActivity extends Activity {
         mainHandler.postDelayed(saveTask, 250);
     }
 
+    private void onVolumesChanged(android.content.SharedPreferences prefs, String key) {
+        if (key == null || !key.startsWith("volume_")) return;
+        int[] volumes = SampleVolumes.read(this);
+        if (previewPlayer != null) for (int i = 0; i < Math.min(8, pcmSamples.length); i++)
+            if (pcmSamples[i] != null) previewPlayer.setGain(pcmSamples[i], volumes[i] / 100f);
+        scheduleHotRender();
+    }
+
+    private ImageButton headerButton(int icon, String description, View.OnClickListener action) {
+        ImageButton button = new ImageButton(this); button.setImageResource(icon);
+        button.setImageTintList(ColorStateList.valueOf(BLUE)); button.setBackgroundResource(selectable());
+        button.setPadding(dp(12), dp(12), dp(12), dp(12)); button.setContentDescription(description);
+        installHaptics(button, HAPTIC_ACTION); button.setOnClickListener(action); return button;
+    }
+
+    private LoopSnapshot snapshot() { return LoopSnapshot.capture(cards, playMemory, waitMemory); }
+
+    private void commitHistory() {
+        if (history == null || restoringHistory) return;
+        LoopSnapshot next = snapshot();
+        Set<Long> before = new HashSet<>();
+        for (LoopSnapshot.Card card : history.current().cards()) before.add(card.id());
+        if (history.record(next)) {
+            for (LoopSnapshot.Card card : next.cards()) if (!before.contains(card.id()))
+                copyFeedback.added(card.id(), SystemClock.uptimeMillis());
+            syncCopyFeedback();
+        }
+        updateHistoryButtons();
+    }
+
+    private void onWaitEdited() {
+        saveProjectDebounced(); scheduleHotRender(); updateHistoryButtons();
+    }
+
+    private void updateHistoryButtons() {
+        if (undoButton == null || history == null) return;
+        boolean pending = !snapshot().equals(history.current());
+        undoButton.setVisibility(drumPage ? View.VISIBLE : View.GONE);
+        redoButton.setVisibility(drumPage ? View.VISIBLE : View.GONE);
+        undoButton.setEnabled(editable() && (pending || history.canUndo()));
+        redoButton.setEnabled(editable() && !pending && history.canRedo());
+        undoButton.setAlpha(undoButton.isEnabled() ? 1f : .38f);
+        redoButton.setAlpha(redoButton.isEnabled() ? 1f : .38f);
+    }
+
+    private void restoreHistory(boolean redo) {
+        if (!editable() || history == null) return;
+        clearInput(); commitHistory();
+        if (redo ? !history.canRedo() : !history.canUndo()) return;
+        Set<Long> previous = new HashSet<>();
+        for (CardItem card : cards) previous.add(card.id);
+        LoopSnapshot state = redo ? history.redo() : history.undo();
+        restoringHistory = true;
+        try {
+            cards.clear();
+            for (LoopSnapshot.Card saved : state.cards()) {
+                cards.add(saved.restore()); nextId = Math.max(nextId, saved.id() + 1);
+            }
+            playMemory = state.playMemory() == null ? null : state.playMemory().restore();
+            waitMemory = state.waitMemory() == null ? null : state.waitMemory().restore();
+            copyFeedback.clearHistory();
+            for (CardItem card : cards) if (!previous.contains(card.id))
+                copyFeedback.restored(card.id, SystemClock.uptimeMillis());
+            selectedCardIds.clear(); multiSelectMode = false;
+            if (adapter != null) adapter.notifyDataSetChanged();
+            updateFab(); syncCopyFeedback(); saveProjectDebounced(); scheduleHotRender();
+        } finally { restoringHistory = false; }
+    }
+
+    @Override public Object onRetainNonConfigurationInstance() { commitHistory(); return history; }
+
     private void onProjectEdited() {
+        commitHistory();
         saveProjectDebounced();
         scheduleHotRender();
     }
@@ -1950,6 +2049,8 @@ public class MainActivity extends Activity {
                     item.unit, item.value, item.numerator, item.denominator));
         }
         final PcmSample[] bank = pcmSamples.clone();
+        final float[] gains = new float[bank.length]; Arrays.fill(gains, 1f);
+        System.arraycopy(SampleVolumes.gains(this), 0, gains, 0, Math.min(8, gains.length));
 
         if (renderFuture != null) renderFuture.cancel(true);
         renderFuture = backendExecutor.submit(() -> {
@@ -1957,7 +2058,7 @@ public class MainActivity extends Activity {
             DrumLoopRenderer.RenderedLoop rendered = null;
             String failure = null;
             try {
-                rendered = DrumLoopRenderer.render(plan, bank, () -> generation != renderGeneration.get());
+                rendered = DrumLoopRenderer.render(plan, bank, gains, () -> generation != renderGeneration.get());
             } catch (Exception error) {
                 failure = error.getMessage() == null ? "播放计划无效" : error.getMessage();
             }
@@ -2001,6 +2102,7 @@ public class MainActivity extends Activity {
     @Override protected void onDestroy() {
         Choreographer.getInstance().removeFrameCallback(copyFrameCallback);
         playing=false;
+        SampleVolumes.preferences(this).unregisterOnSharedPreferenceChangeListener(volumeListener);
         Choreographer.getInstance().removeFrameCallback(visualFrameCallback);
         renderGeneration.incrementAndGet();
         startPending = false;
@@ -2203,7 +2305,7 @@ public class MainActivity extends Activity {
         actions.addView(paste, lp(0, 48, 1)); actions.addView(confirm, lp(0, 48, 1));
         content.addView(actions, lp(-1, 48));
 
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("编辑Loop").setView(content).create();
+        AlertDialog dialog = FocusDialog.editor(this, "编辑Loop", content);
         ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         convert.setOnClickListener(v -> {
             try {

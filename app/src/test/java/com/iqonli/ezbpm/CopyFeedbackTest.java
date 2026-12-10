@@ -28,4 +28,14 @@ public class CopyFeedbackTest {
         assertEquals(CopyFeedback.SOURCE, feedback.color(2, 3000));
         assertEquals(CopyFeedback.COPY, feedback.color(3, 3000));
     }
+    @Test public void additionsDoNotRestartEarlierTimersAndHistoryClearsOnlyBlue() {
+        CopyFeedback feedback = new CopyFeedback(); feedback.mark(1, 2, 0);
+        feedback.added(3, 2500);
+        assertEquals(-1, feedback.color(2, 5000));
+        assertEquals(CopyFeedback.COPY, feedback.color(3, 5000));
+        feedback.restored(4, 5000); feedback.clearHistory(); feedback.restored(5, 5500);
+        assertEquals(-1, feedback.color(4, 5500));
+        assertEquals(CopyFeedback.HISTORY, feedback.color(5, 5500));
+        assertNotEquals(-1, feedback.color(3, 5500));
+    }
 }

@@ -62,3 +62,22 @@ only targets selected cards and validates prospective WAIT values before changin
 any card. Settings cache clearing preserves files and shared preferences containing
 Samples and Loop data. Device acceptance remains manual: overlapping previews,
 audible latency, haptic timing, native drag gestures, and high refresh rate visuals.
+
+
+### Editing history and Sample volume
+
+Loop edits retain up to 100 undo steps in the current process. Activity recreation
+retains history without storing it in the Android saved-state Bundle. Continuous
+WAIT input commits on focus loss; drag, batch operations and Loop editor Apply
+each commit one snapshot. IDs and PLAY/WAIT memories are restored with the cards;
+new IDs remain monotonic. Editing after Undo discards the redo branch.
+
+Sample volume is independent of Loop history, defaults to 100, and controls both
+preview output and rendered stereo PCM. Original bundled and imported files are
+unchanged. Volume zero preserves BLOCK timing and vibration.
+
+Device checks for this build: numeric keyboard after switching the batch editor
+from PLAY to WAIT; outside-tap focus clearing; locked-play Add visibility; undo
+and redo of numeric edits, drag, deletion, copying and batch replacement; Sample
+volume sliders, numeric dialogs and previews; launcher icon masking. No emulator
+is started by the build workflow.

@@ -57,11 +57,13 @@ public final class DrumLoopRenderer {
     private static final class Event {
         final long start;
         final int slot;
+        final float gain;
         final PcmSample sample;
-        Event(long start, int slot, PcmSample sample) {
+        Event(long start, int slot, PcmSample sample, float gain) {
             this.start = start;
             this.slot = slot;
             this.sample = sample;
+            this.gain = gain;
         }
     }
 
@@ -122,7 +124,7 @@ public final class DrumLoopRenderer {
                     int sourceIndex = (start + i) % frameCount - eventStart;
                     if (sourceIndex < 0) sourceIndex += frameCount;
                     for (int j = sourceIndex; j < source.length; j += frameCount) {
-                        target[i] += source[j] * EVENT_GAIN * masterGain;
+                        target[i] += source[j] * EVENT_GAIN * event.gain * masterGain;
                     }
                 }
             }
@@ -157,8 +159,15 @@ public final class DrumLoopRenderer {
     }
 
     public static RenderedLoop render(List<Card> cards, PcmSample[] bank, BooleanSupplier cancelled) {
+        float[] gains = new float[bank == null ? 0 : bank.length]; Arrays.fill(gains, 1f);
+        return render(cards, bank, gains, cancelled);
+    }
+
+    public static RenderedLoop render(List<Card> cards, PcmSample[] bank, float[] gains, BooleanSupplier cancelled) {
         check(cancelled);
         if (bank == null || bank.length == 0) throw new IllegalArgumentException("Sample bank is empty");
+        if (gains == null || gains.length != bank.length) throw new IllegalArgumentException("Sample volume count mismatch");
+        for (float gain : gains) if (!Float.isFinite(gain) || gain < 0 || gain > 1) throw new IllegalArgumentException("Sample volume out of range");
         if (cards == null) throw new IllegalArgumentException("Card sequence is invalid");
         if (cards.isEmpty()) {
             float[] silence = new float[MIN_LOOP_FRAMES];
@@ -189,7 +198,7 @@ public final class DrumLoopRenderer {
                     if (sample == null || sample.frameCount() == 0) {
                         throw new IllegalArgumentException("Sample " + (slotValue + 1) + " is not ready");
                     }
-                    events.add(new Event(cursor, slotValue, sample));
+                    events.add(new Event(cursor, slotValue, sample, gains[slotValue]));
                     longest = Math.max(longest, sample.frameCount());
                 }
                 if (card.vibration) vibrationStarts.add(cursor);
@@ -231,8 +240,8 @@ public final class DrumLoopRenderer {
             int destination = (int) (event.start % frames);
             for (int i = 0; i < event.sample.frameCount(); i++) {
                 if ((i & 4095) == 0) check(cancelled);
-                mixLeft[destination] += event.sample.left[i] * EVENT_GAIN;
-                mixRight[destination] += event.sample.right[i] * EVENT_GAIN;
+                mixLeft[destination] += event.sample.left[i] * EVENT_GAIN * event.gain;
+                mixRight[destination] += event.sample.right[i] * EVENT_GAIN * event.gain;
                 if (++destination == frames) destination = 0;
             }
         }

@@ -7,6 +7,10 @@ import java.util.Map;
 final class CopyFeedback {
     static final int SOURCE = 0xFFFFFDE7; // White + 12% Yellow 500 (#FFEB3B).
     static final int COPY = 0xFFEAF5EA;   // White + 12% Green 500 (#4CAF50).
+    static final int HISTORY = 0xFFE4F2FE; // White + 12% Blue 500.
+    void added(long id, long now) { entries.putIfAbsent(id, new Entry(COPY, now)); }
+    void restored(long id, long now) { entries.put(id, new Entry(HISTORY, now)); }
+    void clearHistory() { entries.values().removeIf(entry -> entry.color == HISTORY); }
     private static final long HOLD_MS = 3000, FADE_MS = 2000;
     private record Entry(int color, long start) {}
     private final Map<Long, Entry> entries = new HashMap<>();

@@ -16,6 +16,8 @@ public class SamplePreviewPlayerTest {
     }
 
     private static class FakeTrack implements SamplePreviewPlayer.Track {
+        volatile float gain;
+        @Override public void setVolume(float value) { gain = value; }
         final AtomicInteger written = new AtomicInteger();
         volatile boolean started, stopped, released, writtenBeforeStart, allowComplete;
         final int maxWrite, forcedError;
@@ -116,6 +118,16 @@ public class SamplePreviewPlayerTest {
         SamplePreviewPlayer player=new SamplePreviewPlayer(factory,new FakeRuntime(),error::set);
         try{player.play(sample(48));await(()->error.get()!=null);assertTrue(error.get().contains("-6"));}
         finally{player.release();}
+    }
+    @Test public void auditionUsesGainWithoutChangingPcm() throws Exception {
+        FakeFactory factory = new FakeFactory(); factory.autoComplete = false;
+        SamplePreviewPlayer player = new SamplePreviewPlayer(factory, new FakeRuntime());
+        try {
+            PcmSample sample = sample(960); player.play(sample, .25f);
+            await(() -> !factory.tracks.isEmpty() && factory.tracks.get(0).started);
+            assertEquals(.25f, factory.tracks.get(0).gain, 0f);
+            player.setGain(sample, .5f); assertEquals(.5f, factory.tracks.get(0).gain, 0f);
+        } finally { player.release(); }
     }
 }
 

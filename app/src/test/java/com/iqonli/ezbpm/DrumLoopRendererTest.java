@@ -239,5 +239,16 @@ public class DrumLoopRendererTest {
         for (float value : loop.left) assertEquals(0f, value, 0f);
         assertEquals(4800, loop.frameCount);
     }
+    @Test public void perSampleGainChangesBothChannelsWithoutChangingTimingOrVibration() {
+        float[] left = new float[960], right = new float[960];
+        Arrays.fill(left, .2f); Arrays.fill(right, .4f);
+        PcmSample[] bank = {new PcmSample(left, right, "stereo")};
+        DrumLoopRenderer.Card card = new DrumLoopRenderer.Card(1, true, Collections.singletonList(0), true, true, null, null, null, null);
+        DrumLoopRenderer.RenderedLoop silent = DrumLoopRenderer.render(Collections.singletonList(card), bank, new float[]{0f}, () -> false);
+        DrumLoopRenderer.RenderedLoop half = DrumLoopRenderer.render(Collections.singletonList(card), bank, new float[]{.5f}, () -> false);
+        assertEquals(960, half.frameCount); assertEquals(960, silent.frameCount);
+        assertEquals(.085f, half.left[0], .00001f); assertEquals(.17f, half.right[0], .00001f);
+        assertEquals(0f, silent.left[0], 0f); assertEquals(Collections.singletonList(0), silent.vibrationFrames());
+    }
 }
 

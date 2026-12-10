@@ -38,6 +38,9 @@ public final class SettingsActivity extends Activity {
         try { version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
         catch (android.content.pm.PackageManager.NameNotFoundException impossible) { throw new IllegalStateException(impossible); }
         label(body, "版本 " + version, 14);
+        preference(body, "Samples音量").setOnClickListener(v -> {
+            feedback(v); startActivity(new Intent(this, SampleVolumeActivity.class));
+        });
         preference(body, "存储空间").setOnClickListener(v -> { feedback(v); showStorage(); });
         preference(body, "GitHub").setOnClickListener(v -> {
             feedback(v);
@@ -54,7 +57,6 @@ public final class SettingsActivity extends Activity {
         usage = new TextView(this); usage.setText("…"); usage.setTextSize(16);
         usage.setPadding(dp(24), dp(12), dp(24), dp(12));
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle("存储空间").setView(usage)
-                .setNegativeButton(android.R.string.ok, null)
                 .setPositiveButton("清理缓存", null).create();
         dialog.setOnDismissListener(ignored -> { if (storageDialog == dialog) storageDialog = null; });
         storageDialog = dialog;

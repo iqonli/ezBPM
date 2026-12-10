@@ -13,6 +13,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class SamplePreviewPlayer {
     interface Track {
         boolean isInitialized();
+        default void setVolume(float gain) {}
         int write(short[] data, int offset, int size);
         void play();
         void stop();
@@ -36,6 +37,8 @@ public final class SamplePreviewPlayer {
 
     private static final class Session {
         volatile boolean cancelled;
+        PcmSample sample;
+        volatile float gain;
         volatile Track track;
         volatile Thread worker;
     }
@@ -71,12 +74,23 @@ public final class SamplePreviewPlayer {
     }
 
     /** Each click gets an independent static track. Two tracks are pre-created so rapid auditions overlap immediately. */
-    public void play(PcmSample sample) {
+    public void play(PcmSample sample) { play(sample, 1f); }
+
+    public void setGain(PcmSample sample, float gain) {
+        for (Session session : sessions) if (session.sample == sample) {
+            session.gain = gain;
+            Track track = session.track;
+            if (track != null) try { track.setVolume(gain); } catch (IllegalStateException stopped) { }
+        }
+    }
+
+    public void play(PcmSample sample, float gain) {
+        if (!Float.isFinite(gain) || gain < 0 || gain > 1) throw new IllegalArgumentException("Invalid preview volume");
         if (sample == null || sample.frameCount() == 0) {
             reportError("Sample is not loaded");
             return;
         }
-        Session session = new Session();
+        Session session = new Session(); session.sample = sample; session.gain = gain;
         synchronized (lock) {
             if (released) return;
             session.track = idleTracks.pollFirst();
@@ -167,6 +181,7 @@ public final class SamplePreviewPlayer {
             short[] pcm = prepare(sample);
             writeAll(session, track, pcm);
             if (session.cancelled) return;
+            track.setVolume(session.gain);
             track.play();
             waitForPlayback(session, track, sample.frameCount());
         } catch (InterruptedException interrupted) {
@@ -289,6 +304,7 @@ public final class SamplePreviewPlayer {
             return written;
         }
         @Override public void play() { track.play(); }
+        @Override public void setVolume(float gain) { track.setVolume(gain); }
         @Override public void stop() { track.stop(); }
         @Override public long playbackHeadFrames() { return Integer.toUnsignedLong(track.getPlaybackHeadPosition()); }
         @Override public void release() { track.release(); }

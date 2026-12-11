@@ -739,10 +739,7 @@ public class MainActivity extends Activity {
 
     private void updateBatchSampleButton(Button button, int state) {
         int color=state==0 ? WHITE : state==1 ? 0xFFEEEEEE : ACCENT;
-        GradientDrawable background=shape(color,4);
-        if(state==0)background.setStroke(dp(1),LINE);
-        button.setBackgroundTintList(null);
-        button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22000000),background,null));
+        button.setBackgroundTintList(ColorStateList.valueOf(color));
         button.setTextColor(state==2 ? WHITE : FG);
         button.setContentDescription("Sample " + button.getText() + "：" + (state==0 ? "忽略" : state==1 ? "未选中" : "选中"));
     }

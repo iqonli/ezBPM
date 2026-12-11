@@ -10,8 +10,10 @@ Normal 使用最近最多 16 个有效间隔的算术平均值计算 BPM；Swing
 
 ## Loop
 
-- 只有 PLAY 和 WAIT 两种卡片。PLAY 可同时选多个 Samples；AWAIT 立即继续，BLOCK 等待最长的 Sample。
-- WAIT 支持 BPM/ms 和小数分数，时长为 `60000 / BPM × n / m` 或 `value × n / m`。
+本次更新说明见 [UPDATE_NOTES.md](UPDATE_NOTES.md)，手机提交步骤见 [TERMUX.md](TERMUX.md)。
+
+- 支持 PLAY、WAIT、SET 三种卡片。PLAY 可同时选多个 Samples；AWAIT 立即继续，BLOCK 等待最长的 Sample。SET 为全局数值变量，不占播放时间。
+- WAIT 的数值及分子、分母支持变量和基本数学表达式；支持 BPM/ms 和小数分数，时长为 `60000 / BPM × n / m` 或 `value × n / m`。
 - 先将整个 Loop 预渲染为 48 kHz 立体声 PCM，末尾异步音频的尾音折回开头混合。Loop 长度为 20 ms–120 s。
 - 热渲染允许播放中编辑，在循环边界切换；锁定播放禁止卡片编辑并隐藏加号。Stop 清除进度，再次 Play 从头开始。
 - 拖动柄进度绑定实际音频播放位置，连续 AWAIT 与后续 BLOCK/WAIT 共用阻塞进度。

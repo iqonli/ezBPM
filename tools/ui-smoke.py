@@ -152,8 +152,8 @@ screenshot("03-drum")
 # Select a long one-shot sample and tap the already-located transport immediately.
 transport = find_text("Play loop")
 tx, ty = bounds(transport)
-tap_desc("PLAY 音色 4", 0.0)  # Open hat is long enough for the UI automation round trip.
-tap_desc("PLAY 音色 4", 0.0)  # A second click must create an overlapping audition.
+tap_desc("PLAY Sample 5", 0.0)  # Open hat is long enough for the UI automation round trip.
+tap_desc("PLAY Sample 5", 0.0)  # A second click must create an overlapping audition.
 adb("shell", "input", "tap", str(tx), str(ty))  # Stop both auditions without starting a loop
 time.sleep(.25)
 wait_text("Play loop")
@@ -163,11 +163,11 @@ tap_text("Stop")
 wait_text("Play loop")
 
 # The top sample bank uses a native long-press action to restore the built-in slot.
-sample_one = find_desc("音色 1，Kick，点击导入，长按恢复内置音色")
+sample_one = find_desc("Sample 1, Kick，点击导入，长按恢复内置Sample")
 x, y = bounds(sample_one)
 adb("shell", "input", "swipe", str(x), str(y), str(x), str(y), "1000")
 time.sleep(.4)
-if find_desc("音色 1，Kick，点击导入，长按恢复内置音色") is None:
+if find_desc("Sample 1, Kick，点击导入，长按恢复内置Sample") is None:
     raise AssertionError("Long-press sample reset changed or lost the built-in slot")
 
 # Exercise AWAIT/BLOCK state transitions.
@@ -182,7 +182,7 @@ wait_text("锁定")
 tap_text("Play loop")
 wait_text("Stop")
 assert_enabled(find_text("AWAIT"), False)
-sample_bank = find_desc("音色 1，Kick，点击导入，长按恢复内置音色")
+sample_bank = find_desc("Sample 1, Kick，点击导入，长按恢复内置Sample")
 assert_enabled(sample_bank, True)
 assert_clickable(sample_bank, False)
 if sample_bank.get("long-clickable") != "false":
@@ -246,7 +246,7 @@ if handle is None:
     handle = find_desc(f"WAIT，卡片 {original['id']}")
 if handle is None:
     raise AssertionError("Third card drag handle not visible")
-target = find_desc("音色 8，Shaker，点击导入，长按恢复内置音色")
+target = find_desc("Sample 8, Crash，点击导入，长按恢复内置Sample")
 if target is None:
     raise AssertionError("Copy drop target is not visible")
 x1, y1 = bounds(handle)

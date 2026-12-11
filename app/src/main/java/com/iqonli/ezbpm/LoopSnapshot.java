@@ -5,20 +5,21 @@ import java.util.List;
 
 record LoopSnapshot(List<LoopSnapshot.Card> cards, Card playMemory, Card waitMemory) {
     record Card(long id, boolean play, List<Integer> samples, boolean block, boolean vibration,
-                String unit, String value, String numerator, String denominator) {
+                String unit, String value, String numerator, String denominator, boolean set, String name) {
         Card { samples = Collections.unmodifiableList(new ArrayList<>(samples)); }
         static Card capture(MainActivity.CardItem item) {
             return item == null ? null : new Card(item.id, item.play, item.samples, item.block, item.vibration,
-                    item.unit, item.value, item.numerator, item.denominator);
+                    item.unit, item.value, item.numerator, item.denominator, item.set, item.name);
         }
         boolean sameContent(Card other) {
             if (other == null) return false;
-            return new Card(0, play, samples, block, vibration, unit, value, numerator, denominator)
+            return new Card(0, play, samples, block, vibration, unit, value, numerator, denominator, set, name)
                     .equals(new Card(0, other.play, other.samples, other.block, other.vibration,
-                            other.unit, other.value, other.numerator, other.denominator));
+                            other.unit, other.value, other.numerator, other.denominator, other.set, other.name));
         }
         MainActivity.CardItem restore() {
             MainActivity.CardItem item = new MainActivity.CardItem(id, play);
+            item.set = set; item.name = name;
             item.samples = new ArrayList<>(samples); item.block = block; item.vibration = vibration;
             item.unit = unit; item.value = value; item.numerator = numerator; item.denominator = denominator;
             return item;

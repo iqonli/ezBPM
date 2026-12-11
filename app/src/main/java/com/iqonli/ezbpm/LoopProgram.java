@@ -1,0 +1,74 @@
+package com.iqonli.ezbpm;
+
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/** Resolves every SET globally before evaluating numeric parameters. */
+public final class LoopProgram {
+    private final Map<String, String> definitions = new LinkedHashMap<>();
+    private final Map<String, Integer> locations = new HashMap<>();
+    private final Map<String, Double> values = new HashMap<>();
+    private final Set<String> visiting = new LinkedHashSet<>();
+
+    public LoopProgram(List<LoopFormatCodec.Command> commands) {
+        for (int i = 0; i < commands.size(); i++) {
+            LoopFormatCodec.Command c = commands.get(i);
+            if (!c.set) continue;
+            if (!NumericExpression.validName(c.name)) throw error(i, "name：变量名无效");
+            if (definitions.containsKey(c.name))
+                throw error(i, "重复定义 " + c.name + "（第 " + (locations.get(c.name) + 1) + " 项）");
+            definitions.put(c.name, c.value); locations.put(c.name, i);
+        }
+        for (String name : definitions.keySet()) variable(name);
+    }
+
+    public double evaluate(String expression) { return NumericExpression.evaluate(expression, this::variable); }
+
+    public double variable(String name) {
+        if (values.containsKey(name)) return values.get(name);
+        if (!definitions.containsKey(name)) throw new IllegalArgumentException("未定义变量：" + name);
+        if (visiting.contains(name)) throw new IllegalArgumentException("循环引用：" + String.join(" → ", visiting) + " → " + name);
+        if (visiting.size() >= 128) throw new IllegalArgumentException("变量依赖过深");
+        visiting.add(name);
+        try {
+            double value = evaluate(definitions.get(name));
+            values.put(name, value); return value;
+        } catch (IllegalArgumentException invalid) {
+            throw error(locations.get(name), "SET " + name + "：" + invalid.getMessage());
+        } finally { visiting.remove(name); }
+    }
+
+    public LoopFormatCodec.Command resolveWait(LoopFormatCodec.Command command) {
+        double value = field(command.value, "value");
+        double n = field(command.numerator, "numerator"), d = field(command.denominator, "denominator");
+        if (value <= 0) throw new IllegalArgumentException("value 必须大于零");
+        if (n < 0) throw new IllegalArgumentException("numerator 不能小于零");
+        if (d <= 0) throw new IllegalArgumentException("denominator 必须大于零");
+        double ms = ("bpm".equalsIgnoreCase(command.unit) ? 60000.0 / value : value) * n / d;
+        if (!Double.isFinite(ms)) throw new IllegalArgumentException("WAIT 时长超出有限数值范围");
+        return LoopFormatCodec.Command.waitFor(Double.toString(value), command.unit, Double.toString(n), Double.toString(d));
+    }
+
+    private double field(String expression, String label) {
+        try { return evaluate(expression); }
+        catch (IllegalArgumentException invalid) { throw new IllegalArgumentException(label + "：" + invalid.getMessage()); }
+    }
+
+    public static void validate(List<LoopFormatCodec.Command> commands) {
+        LoopProgram program = new LoopProgram(commands);
+        for (int i = 0; i < commands.size(); i++) {
+            LoopFormatCodec.Command c = commands.get(i);
+            if (c.play || c.set) continue;
+            try { program.resolveWait(c); }
+            catch (IllegalArgumentException invalid) { throw error(i, invalid.getMessage()); }
+        }
+    }
+
+    private static IllegalArgumentException error(int index, String message) {
+        return new IllegalArgumentException("第 " + (index + 1) + " 项：" + message);
+    }
+}

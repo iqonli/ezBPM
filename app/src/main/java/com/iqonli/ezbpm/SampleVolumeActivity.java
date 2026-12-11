@@ -13,7 +13,6 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
-import android.widget.Toast;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -29,7 +28,7 @@ public final class SampleVolumeActivity extends Activity {
         if (getActionBar() != null) getActionBar().setDisplayHomeAsUpEnabled(true);
         volumes = SampleVolumes.read(this);
         preview = new SamplePreviewPlayer(message -> runOnUiThread(() -> {
-            if (!isFinishing() && !isDestroyed()) ToastMessages.show(this, message, Toast.LENGTH_LONG);
+            if (!isFinishing() && !isDestroyed()) AppMessages.error(this, message);
         }));
         FocusLayout body = new FocusLayout(this); body.setPadding(dp(12), dp(8), dp(12), dp(16));
         for (int i = 0; i < 8; i++) {
@@ -76,7 +75,7 @@ public final class SampleVolumeActivity extends Activity {
                 runOnUiThread(() -> { if (resumed && !isFinishing() && !isDestroyed()) preview.play(sample, volumes[slot] / 100f); });
             } catch (Exception failure) {
                 runOnUiThread(() -> { if (!isFinishing() && !isDestroyed())
-                    ToastMessages.show(this, "试听失败：" + failure.getMessage(), Toast.LENGTH_LONG); });
+                    AppMessages.error(this, "试听失败：" + failure.getMessage()); });
             }
         });
     }
@@ -130,5 +129,5 @@ public final class SampleVolumeActivity extends Activity {
     }
     @Override protected void onResume() { super.onResume(); resumed = true; }
     @Override protected void onPause() { resumed = false; preview.stop(); super.onPause(); }
-    @Override protected void onDestroy() { loader.shutdownNow(); preview.release(); super.onDestroy(); }
+    @Override protected void onDestroy() { AppMessages.dismiss(this); loader.shutdownNow(); preview.release(); super.onDestroy(); }
 }

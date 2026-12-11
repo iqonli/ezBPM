@@ -16,12 +16,18 @@ public final class LoopFormatCodec {
 
     public static final class Command {
         public final boolean play, block, vibration;
+        public final boolean set;
+        public final String name;
         public final int sample;
         public final List<Integer> samples;
         public final String value, unit, numerator, denominator;
         private Command(boolean play, boolean block, List<Integer> samples, boolean vibration,
                         String value, String unit, String numerator, String denominator) {
-            this.play=play; this.block=block;
+            this(play, block, samples, vibration, value, unit, numerator, denominator, false, "");
+        }
+        private Command(boolean play, boolean block, List<Integer> samples, boolean vibration,
+                        String value, String unit, String numerator, String denominator, boolean set, String name) {
+            this.play=play; this.block=block; this.set=set; this.name=name;
             ArrayList<Integer> ordered=new ArrayList<>(samples==null?Collections.emptyList():samples);
             Collections.sort(ordered); this.samples=Collections.unmodifiableList(ordered);
             this.sample=ordered.isEmpty()?1:ordered.get(0); this.vibration=vibration;
@@ -32,6 +38,9 @@ public final class LoopFormatCodec {
         }
         public static Command play(String mode,List<Integer> samples,boolean vibration) {
             return new Command(true,"block".equalsIgnoreCase(mode),samples,vibration,null,null,null,null);
+        }
+        public static Command set(String name, String value) {
+            return new Command(false,false,Collections.emptyList(),false,value,null,null,null,true,name);
         }
         public static Command waitFor(String value,String unit,String numerator,String denominator) {
             return new Command(false,false,Collections.emptyList(),false,value,unit.toLowerCase(Locale.ROOT),numerator,denominator);
@@ -53,9 +62,9 @@ public final class LoopFormatCodec {
     public static Parsed parse(String source) {
         String text = source == null ? "" : source.trim();
         Format format = text.startsWith("[") || text.startsWith("{") ? Format.JSON : Format.TEXT;
-        return new Parsed(format, format == Format.JSON
-                ? parseJson(text)
-                : parseText(source == null ? "" : source));
+        List<Command> commands = format == Format.JSON ? parseJson(text) : parseText(source == null ? "" : source);
+        if (format == Format.JSON) LoopProgram.validate(commands);
+        return new Parsed(format, commands);
     }
 
     /** Switches JSON and line format; each conversion emits the canonical representation. */
@@ -69,7 +78,11 @@ public final class LoopFormatCodec {
         for(int i=0;i<commands.size();i++){
             Command c=commands.get(i); if(c==null)throw new IllegalArgumentException("Loop item cannot be null");
             out.append(i==0?"\n":",\n").append("  {\n");
-            if(c.play){
+            if(c.set){
+                out.append("    \"type\": \"set\",\n")
+                    .append("    \"name\": ").append(quote(c.name)).append(",\n")
+                    .append("    \"value\": ").append(jsonNumber(c.value)).append('\n');
+            }else if(c.play){
                 out.append("    \"type\": \"play\",\n")
                     .append("    \"mode\": ").append(quote(c.block?"block":"await")).append(",\n")
                     .append("    \"samples\": [");
@@ -92,7 +105,9 @@ public final class LoopFormatCodec {
         StringBuilder out=new StringBuilder();
         for(Command c:commands){
             if(out.length()>0)out.append('\n');
-            if(c.play){
+            if(c.set){
+                out.append("set,").append(c.name).append(',').append(displayNumber(c.value));
+            }else if(c.play){
                 out.append("play,").append(c.block?"block":"await").append(',');
                 for(int i=0;i<c.samples.size();i++){if(i>0)out.append('+');out.append(c.samples.get(i));}
                 if(c.vibration)out.append('~');
@@ -125,13 +140,16 @@ public final class LoopFormatCodec {
                 validateSamples(samples,i);
                 boolean vibration=f.containsKey("vibration") && optionalBoolean(f.get("vibration"),i,"vibration");
                 commands.add(Command.play(mode,samples,vibration));
+            }else if("set".equals(type)){
+                exactFields(f,set("type","name","value"),i);
+                commands.add(Command.set(string(f.get("name"),i,"name"), numeric(f.get("value"),i,"value")));
             }else if("wait".equals(type)){
                 exactFields(f,set("type","value","unit","numerator","denominator"),i);
                 String unit=string(f.get("unit"),i,"unit").toLowerCase(Locale.ROOT);
                 if(!"bpm".equals(unit)&&!"ms".equals(unit))throw itemError(i,"unit must be bpm or ms");
                 String v=numeric(f.get("value"),i,"value"),n=numeric(f.get("numerator"),i,"numerator"),d=numeric(f.get("denominator"),i,"denominator");
-                validateWait(v,n,d,i);commands.add(Command.waitFor(v,unit,n,d));
-            }else throw itemError(i,"type must be play or wait");
+                commands.add(Command.waitFor(v,unit,n,d));
+            }else throw itemError(i,"type must be play, wait or set");
         }
         return commands;
     }
@@ -155,9 +173,11 @@ public final class LoopFormatCodec {
     }
     private static List<Command> parseText(String text){
         ArrayList<Command> commands=new ArrayList<>();
+        ArrayList<Integer> sourceLines=new ArrayList<>();
         String[] lines=text.split("\\r\\n|\\n|\\r",-1);
         for(int i=0;i<lines.length;i++){
             String line=lines[i].trim();if(line.isEmpty())continue;
+            sourceLines.add(i+1);
             String[] parts=line.split(",",-1);for(int j=0;j<parts.length;j++)parts[j]=parts[j].trim();
             String type=parts[0].toLowerCase(Locale.ROOT);
             if("play".equals(type)){
@@ -170,13 +190,26 @@ public final class LoopFormatCodec {
                 String[] numbers=encoded.split("\\+",-1);ArrayList<Integer> samples=new ArrayList<>();
                 if (!encoded.isEmpty()) for(String n:numbers){if(n.trim().isEmpty())throw lineError(i,"sample number cannot be empty");samples.add(integer(n.trim(),i,"sample"));}
                 validateSamples(samples,i);commands.add(Command.play(mode,samples,vibration));
+            }else if("set".equals(type)){
+                if(parts.length!=3)throw lineError(i,"SET requires type, name and value");
+                commands.add(Command.set(parts[1],parts[2]));
             }else if("wait".equals(type)){
                 if(parts.length!=5)throw lineError(i,"WAIT requires type, value, unit, numerator and denominator");
                 String unit=parts[2].toLowerCase(Locale.ROOT);
                 if(!"bpm".equals(unit)&&!"ms".equals(unit))throw lineError(i,"unit must be bpm or ms");
-                validateWaitLine(parts[1],parts[3],parts[4],i);
-                commands.add(Command.waitFor(number(parts[1]),unit,number(parts[3]),number(parts[4])));
-            }else throw lineError(i,"type must be play or wait");
+                commands.add(Command.waitFor(displayNumber(parts[1]),unit,displayNumber(parts[3]),displayNumber(parts[4])));
+            }else throw lineError(i,"type must be play, wait or set");
+        }
+        try { LoopProgram.validate(commands); }
+        catch (IllegalArgumentException invalid) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("第 (\\d+) 项").matcher(invalid.getMessage());
+            StringBuffer message = new StringBuffer();
+            while (m.find()) {
+                int index = Integer.parseInt(m.group(1)) - 1;
+                m.appendReplacement(message, "第 " + sourceLines.get(index) + " 行");
+            }
+            m.appendTail(message);
+            throw new IllegalArgumentException(message.toString(), invalid);
         }
         return commands;
     }
@@ -216,7 +249,12 @@ public final class LoopFormatCodec {
     }
 
     private static String numeric(Object value, int index, String field) {
-        if (!(value instanceof Number)) throw itemError(index, field + " must be a JSON number");
+        if (value instanceof String) {
+            String expression = ((String)value).trim();
+            if (expression.isEmpty()) throw itemError(index, field + " cannot be empty");
+            return displayNumber(expression);
+        }
+        if (!(value instanceof Number)) throw itemError(index, field + " must be a JSON number or expression string");
         try {
             return number(value.toString());
         } catch (RuntimeException error) {
@@ -241,33 +279,11 @@ public final class LoopFormatCodec {
         }
     }
 
-    private static void validateWait(String value, String numerator, String denominator, int index) {
-        try {
-            BigDecimal v = new BigDecimal(value), n = new BigDecimal(numerator), d = new BigDecimal(denominator);
-            if (v.signum() <= 0) throw itemError(index, "value must be greater than 0");
-            if (n.signum() < 0) throw itemError(index, "numerator cannot be negative");
-            if (d.signum() <= 0) throw itemError(index, "denominator must be greater than 0");
-        } catch (NumberFormatException error) {
-            throw itemError(index, "value、numerator、denominator must be a finite number");
-        }
-    }
-
-    private static void validateWaitLine(String value, String numerator, String denominator, int line) {
-        try {
-            BigDecimal v = new BigDecimal(value), n = new BigDecimal(numerator), d = new BigDecimal(denominator);
-            if (v.signum() <= 0) throw lineError(line, "value must be greater than 0");
-            if (n.signum() < 0) throw lineError(line, "numerator cannot be negative");
-            if (d.signum() <= 0) throw lineError(line, "denominator must be greater than 0");
-        } catch (NumberFormatException error) {
-            throw lineError(line, "value、numerator、denominator must be a finite number");
-        }
-    }
-
     private static String jsonNumber(String value) {
         try {
             return number(value);
         } catch (RuntimeException invalid) {
-            return "null";
+            return quote(value == null ? "" : value.trim());
         }
     }
 
@@ -296,7 +312,7 @@ public final class LoopFormatCodec {
         try {
             return number(value);
         } catch (RuntimeException invalid) {
-            return value.trim();
+            return value.trim().replaceAll("\\s+", " ");
         }
     }
 

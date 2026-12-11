@@ -49,4 +49,14 @@ public class EditHistoryTest {
         parsed.vibration = true;
         assertFalse(LoopSnapshot.Card.capture(first).sameContent(LoopSnapshot.Card.capture(parsed)));
     }
+    @Test public void setSnapshotsPreserveTypeNameAndExpression() {
+        MainActivity.CardItem set = new MainActivity.CardItem(25,false);
+        set.set = true; set.name = "tempo"; set.value = "100 + 20";
+        LoopSnapshot.Card before = LoopSnapshot.Card.capture(set);
+        set.name = "other"; set.value = "80";
+        MainActivity.CardItem restored = before.restore();
+        assertTrue(restored.set); assertFalse(restored.play);
+        assertEquals("tempo",restored.name); assertEquals("100 + 20",restored.value);
+        assertFalse(before.sameContent(LoopSnapshot.Card.capture(set)));
+    }
 }

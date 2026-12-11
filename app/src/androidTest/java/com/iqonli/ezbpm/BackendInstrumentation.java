@@ -157,11 +157,11 @@ public final class BackendInstrumentation extends Instrumentation {
                 java.util.List<?> cards=(java.util.List<?>)field(first,"cards");
                 check(cards.size()==2,"first-install loop must contain exactly two cards");
                 Object play=cards.get(0),wait=cards.get(1);
-                check((Boolean)member(play,"play")&&((Integer)member(play,"sample"))==0&&!(Boolean)member(play,"block"),"default PLAY 1/AWAIT");
+                check((Boolean)member(play,"play")&&member(play,"samples").equals(Collections.singletonList(0))&&!(Boolean)member(play,"block"),"default PLAY 1/AWAIT");
                 check(!(Boolean)member(wait,"play")&&"BPM".equals(member(wait,"unit"))&&"120".equals(member(wait,"value"))
                         &&"1".equals(member(wait,"numerator"))&&"1".equals(member(wait,"denominator")),"default WAIT 120 BPM 1/1");
                 Object playMemory=invokeArg(first,"createCard",boolean.class,true);
-                setMember(playMemory,"sample",4);setMember(playMemory,"block",true);
+                setMember(playMemory,"samples",new ArrayList<>(Collections.singletonList(4)));setMember(playMemory,"block",true);
                 invokeArg(first,"rememberCard",playMemory.getClass(),playMemory);
                 Object waitMemory=invokeArg(first,"createCard",boolean.class,false);
                 setMember(waitMemory,"unit","ms");setMember(waitMemory,"value","275");
@@ -176,7 +176,7 @@ public final class BackendInstrumentation extends Instrumentation {
             await(()->{AtomicBoolean ready=new AtomicBoolean();runOnMainSync(()->ready.set((Integer)field(restored,"sampleJobs")==0));return ready.get();});
             runOnMainSync(()->{
                 Object play=invokeArg(restored,"createCard",boolean.class,true);
-                check(((Integer)member(play,"sample"))==4&&(Boolean)member(play,"block"),"PLAY memory did not persist");
+                check(member(play,"samples").equals(Collections.singletonList(4))&&(Boolean)member(play,"block"),"PLAY memory did not persist");
                 Object wait=invokeArg(restored,"createCard",boolean.class,false);
                 check("ms".equals(member(wait,"unit"))&&"275".equals(member(wait,"value"))
                         &&"0.66".equals(member(wait,"numerator"))&&"1".equals(member(wait,"denominator")),"WAIT memory did not persist");
@@ -184,7 +184,7 @@ public final class BackendInstrumentation extends Instrumentation {
                 TextView[] tabs=(TextView[])field(restored,"tabs");((View)tabs[1].getParent()).performClick();
             });
             AtomicReference<View> choice=new AtomicReference<>();
-            runOnMainSync(()->choice.set(findDescription(restored.getWindow().getDecorView(),"PLAY 音色 2")));
+            runOnMainSync(()->choice.set(findDescription(restored.getWindow().getDecorView(),"PLAY Sample 2")));
             check(choice.get()!=null,"PLAY sample selector accessibility");
             runOnMainSync(()->choice.get().performClick());
             SamplePreviewPlayer preview=(SamplePreviewPlayer)field(restored,"previewPlayer");
@@ -329,7 +329,8 @@ public final class BackendInstrumentation extends Instrumentation {
             check(error.get()==null,"AudioTrack failure: "+error.get());
             verifyDefaultsMemoryAuditionAndReset();
             restoredSamplesCannotRestartPausedPlayback();
-            result.putString("stream","BACKEND_NATIVE_OK: original WAV/Ogg sample extraction, stereo decode/mix/preview, PCM cache, AudioTrack loop and one-shot preview, TAP, 16-point Normal/Swing, default loop, independent persistent card memories, long-press sample reset, PCM meter, card progress and sample-restore/pause race\n");
+            new EditorChecks(this).run();
+            result.putString("stream","BACKEND_NATIVE_OK: original WAV/Ogg sample extraction, stereo decode/mix/preview, PCM cache, AudioTrack loop and one-shot preview, TAP, 16-point Normal/Swing, default loop, independent persistent card memories, long-press sample reset, PCM meter, card progress and sample-restore/pause race; blur commits, SET persistence, selection toggle/whole-card taps, batch selection retention and error dialogs\n");
             finish(Activity.RESULT_OK,result);
         }catch(Throwable failure){
             StringWriter trace=new StringWriter();failure.printStackTrace(new PrintWriter(trace));result.putString("stream",trace.toString());finish(Activity.RESULT_CANCELED,result);

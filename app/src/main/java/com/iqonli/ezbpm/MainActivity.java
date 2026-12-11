@@ -86,7 +86,7 @@ public class MainActivity extends Activity {
     private static final int HAPTIC_BUTTON = 0, HAPTIC_TOGGLE = 1, HAPTIC_ACTION = 2;
     private static final int HAPTIC_CONFIRM = 3, HAPTIC_DELETE = 4, HAPTIC_TAP = 5, HAPTIC_LONG_PRESS = 6;
     private final ArrayList<CardItem> cards = new ArrayList<>();
-    private String[] samples = {"Kick", "Clap", "Snare", "Chat", "Open hat", "Hi-hat", "Ride", "Crash"};
+    private String[] samples = {"Kick", "Clap", "Snare", "Closed hat", "Open hat", "Hi-hat", "Ride", "Crash"};
     private boolean[] sampleBuiltIn = {true, true, true, true, true, true, true, true};
     private File[] sampleSourceFiles = new File[8];
     private long nextId = 1;
@@ -190,7 +190,8 @@ public class MainActivity extends Activity {
 
     static class BatchSpec {
         boolean play = true;
-        final ArrayList<Integer> samples = new ArrayList<>();
+        // 0=ignore, 1=unselected, 2=selected, independently for each Sample.
+        final int[] sampleStates = new int[8];
         int mode = -1;
         boolean vibrationEnabled, vibrationValue;
         String value = "", unit = "", numerator = "", denominator = "";
@@ -582,7 +583,7 @@ public class MainActivity extends Activity {
             type.setText(play ? "PLAY" : "WAIT");
         };
         LinearLayout firstTitle = row();
-        TextView matchLabel = label("将所有的", 14, FG); matchLabel.setTypeface(null, Typeface.BOLD);
+        TextView matchLabel = label("将选中的", 14, FG); matchLabel.setTypeface(null, Typeface.BOLD);
         firstTitle.addView(matchLabel, lp(-2, 48));
         final AlertDialog[] batchDialog = {null};
         type.setOnClickListener(v -> {
@@ -595,6 +596,7 @@ public class MainActivity extends Activity {
         firstTitle.addView(type, lp(112, 48));
         content.addView(firstTitle);
         content.addView(matchArea);
+        divider(content);
         TextView replaceLabel = label("替换为", 14, FG);
         replaceLabel.setTypeface(null, Typeface.BOLD);
         replaceLabel.setPadding(0, dp(12), 0, dp(6));
@@ -663,12 +665,12 @@ public class MainActivity extends Activity {
                 LinearLayout line = row();
                 for (int x = 0; x < 4; x++) {
                     final int slot = y * 4 + x;
-                    Button sample = button(String.valueOf(slot + 1), spec.samples.contains(slot));
+                    Button sample = button(String.valueOf(slot + 1), false);
                     sample.setTextSize(17); sample.setPadding(0, 0, 0, 0);
-                    updateBatchSampleButton(sample, spec.samples.contains(slot));
+                    updateBatchSampleButton(sample, spec.sampleStates[slot]);
                     sample.setOnClickListener(v -> {
-                        if (!spec.samples.remove(Integer.valueOf(slot))) spec.samples.add(slot);
-                        Collections.sort(spec.samples); playSamplePreview(slot);
+                        spec.sampleStates[slot] = (spec.sampleStates[slot] + 1) % 3;
+                        if (spec.sampleStates[slot] == 2) playSamplePreview(slot);
                         updateBatchSampleButtons(choices, spec);
                     });
                     choices.add(sample); line.addView(sample, lp(0, 48, 1));
@@ -732,12 +734,17 @@ public class MainActivity extends Activity {
     }
 
     private void updateBatchSampleButtons(ArrayList<Button> choices, BatchSpec spec) {
-        for (int i = 0; i < choices.size(); i++) updateBatchSampleButton(choices.get(i), spec.samples.contains(i));
+        for (int i = 0; i < choices.size(); i++) updateBatchSampleButton(choices.get(i), spec.sampleStates[i]);
     }
 
-    private void updateBatchSampleButton(Button button, boolean selected) {
-        button.setBackgroundTintList(ColorStateList.valueOf(selected ? ACCENT : 0xFFEEEEEE));
-        button.setTextColor(selected ? WHITE : FG);
+    private void updateBatchSampleButton(Button button, int state) {
+        int color=state==0 ? WHITE : state==1 ? 0xFFEEEEEE : ACCENT;
+        GradientDrawable background=shape(color,4);
+        if(state==0)background.setStroke(dp(1),LINE);
+        button.setBackgroundTintList(null);
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22000000),background,null));
+        button.setTextColor(state==2 ? WHITE : FG);
+        button.setContentDescription("Sample " + button.getText() + "：" + (state==0 ? "忽略" : state==1 ? "未选中" : "选中"));
     }
 
     private void updateBatchVibrationButton(Button button, boolean enabled) {
@@ -752,7 +759,10 @@ public class MainActivity extends Activity {
     static boolean matchesBatch(CardItem card, BatchSpec spec) {
         if (card.set || card.play != spec.play) return false;
         if (spec.play) {
-            if (!spec.samples.isEmpty() && !new HashSet<>(card.samples).equals(new HashSet<>(spec.samples))) return false;
+            for(int i=0;i<spec.sampleStates.length;i++) {
+                int state=spec.sampleStates[i];
+                if(state!=0 && card.samples.contains(i)!=(state==2))return false;
+            }
             if (spec.mode >= 0 && card.block != (spec.mode == 1)) return false;
             return !spec.vibrationEnabled || card.vibration == spec.vibrationValue;
         }
@@ -766,9 +776,15 @@ public class MainActivity extends Activity {
         if (card.set || card.play != spec.play) return false;
         boolean changed = false;
         if (spec.play) {
-            if (!spec.samples.isEmpty() && !card.samples.equals(spec.samples)) {
-                card.samples = new ArrayList<>(spec.samples); changed = true;
+            for(int i=0;i<spec.sampleStates.length;i++) {
+                int state=spec.sampleStates[i];
+                if(state==1) {
+                    if(card.samples.remove(Integer.valueOf(i)))changed=true;
+                } else if(state==2 && !card.samples.contains(i)) {
+                    card.samples.add(i);changed=true;
+                }
             }
+            if(changed)Collections.sort(card.samples);
             if (spec.mode >= 0 && card.block != (spec.mode == 1)) {
                 card.block = spec.mode == 1; changed = true;
             }

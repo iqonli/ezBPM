@@ -5,18 +5,28 @@ import java.util.Arrays;
 import static org.junit.Assert.*;
 
 public class BatchReplaceTest {
-    @Test public void playSampleSetIsOneExactState() {
-        MainActivity.CardItem card = new MainActivity.CardItem(1, true);
-        card.samples.clear();
-        card.samples.addAll(Arrays.asList(0, 2));
-        MainActivity.BatchSpec match = new MainActivity.BatchSpec();
-        match.samples.addAll(Arrays.asList(2, 0));
-        assertTrue(MainActivity.matchesBatch(card, match));
-        match.samples.clear();
-        match.samples.add(0);
-        assertFalse(MainActivity.matchesBatch(card, match));
-        match.samples.clear();
-        assertTrue(MainActivity.matchesBatch(card, match));
+    @Test public void sampleFiltersCheckEachSpecifiedStateAndIgnoreOtherSlots() {
+        MainActivity.CardItem card=new MainActivity.CardItem(1,true);
+        card.samples.clear();card.samples.addAll(Arrays.asList(0,2));
+        MainActivity.BatchSpec match=new MainActivity.BatchSpec();
+        assertTrue(MainActivity.matchesBatch(card,match));
+        match.sampleStates[0]=2;assertTrue(MainActivity.matchesBatch(card,match));
+        match.sampleStates[1]=1;assertTrue(MainActivity.matchesBatch(card,match));
+        match.sampleStates[2]=1;assertFalse(MainActivity.matchesBatch(card,match));
+        match.sampleStates[2]=0;match.sampleStates[1]=2;
+        assertFalse(MainActivity.matchesBatch(card,match));
+    }
+
+    @Test public void sampleReplacementPreservesIgnoredSlotsAndCanClearAll() {
+        MainActivity.CardItem card=new MainActivity.CardItem(1,true);
+        card.samples.clear();card.samples.addAll(Arrays.asList(0,2));
+        MainActivity.BatchSpec replacement=new MainActivity.BatchSpec();
+        replacement.sampleStates[0]=1;replacement.sampleStates[1]=2;
+        assertTrue(MainActivity.applyBatchReplacement(card,replacement));
+        assertEquals(Arrays.asList(1,2),card.samples);
+        assertFalse(MainActivity.applyBatchReplacement(card,replacement));
+        Arrays.fill(replacement.sampleStates,1);
+        assertTrue(MainActivity.applyBatchReplacement(card,replacement));assertTrue(card.samples.isEmpty());
     }
 
     @Test public void playModeAndVibrationFiltersAreIndependentTriStateFields() {
@@ -47,7 +57,8 @@ public class BatchReplaceTest {
         assertEquals(Arrays.asList(0, 2), card.samples);
         assertFalse(card.block);
         assertFalse(card.vibration);
-        replacement.samples.addAll(Arrays.asList(1, 3));
+        replacement.sampleStates[0]=1;replacement.sampleStates[2]=1;
+        replacement.sampleStates[1]=2;replacement.sampleStates[3]=2;
         replacement.mode = 1;
         replacement.vibrationEnabled = true;
         replacement.vibrationValue = true;

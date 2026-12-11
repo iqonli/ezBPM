@@ -294,6 +294,35 @@ AWAIT模式的PLAY不会阻塞。如果所有PLAY都是AWAIT，同时没有WAIT�
 
 Loop格式里只保存Sample编号，不含音频文件。如果你使用的是自定义Sample，分享Loop时要说明每个编号对应什么声音。
 
+### 附赠一个Amen Break的Loop
+```text
+set,tempo,140,100,200,1
+play,await,1+7~
+wait,tempo,bpm,2,4
+play,await,1+7~
+wait,tempo,bpm,2,4
+play,await,3+7~
+wait,tempo,bpm,2,4
+play,await,7
+wait,tempo,bpm,1,4
+play,await,3
+wait,tempo,bpm,1,4
+play,await,7
+wait,tempo,bpm,1,4
+play,await,3
+wait,tempo,bpm,1,4
+play,await,1+7~
+wait,tempo,bpm,1,4
+play,await,1~
+wait,tempo,bpm,1,4
+play,await,3+7~
+wait,tempo,bpm,2,4
+play,await,7
+wait,tempo,bpm,1,4
+play,await,3
+wait,tempo,bpm,1,4
+```
+
 ## 自行编译
 
 当前工程使用JDK 17、Gradle 8.13、Android SDK 36和Build Tools 36.0.0。最低支持API 27，targetSdk为34。
@@ -310,6 +339,6 @@ GitHub Actions的`Source checks and debug APK`会检查源码、执行单元测�
 
 ## 反馈
 
-发现问题可以提[Issue](https://github.com/iqonli/ezBPM/issues)，请附上应用版本、Android版本、复现步骤；Loop问题可以直接附上JSON或自制格式，界面问题附截图。
+发现问题可以提[Issue](https://github.com/iqonli/ezBPM/issues)，请附上应用版本、Android版本、复现步骤。
 
-QQ群：743278470，可以报告错误、交流Loop和寻求帮助
+QQ群：743278470，你可以报告错误、交流Loop和寻求帮助

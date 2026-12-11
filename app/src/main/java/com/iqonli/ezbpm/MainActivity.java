@@ -155,7 +155,7 @@ public class MainActivity extends Activity {
     private boolean variableRenamePending;
     private boolean hotRenderInFlight;
     private final java.util.Map<DrumLoopRenderer.RenderedLoop,Set<Long>> variableUse=new java.util.WeakHashMap<>();
-    private float dragGrabY;
+    private float dragGrabY, dragBaseX, dragBaseY;
     private boolean renderPlanInvalid;
     private int sampleJobs;
     private boolean waitingForSamples;
@@ -680,7 +680,7 @@ public class MainActivity extends Activity {
                     final int slot = y * 4 + x;
                     Button sample = button(String.valueOf(slot + 1), false);
                     sample.setTextSize(17); sample.setPadding(0, 0, 0, 0);
-                    disableRipple(sample.getBackground());
+                    sample.setBackground(withoutRipple(sample.getBackground()));
                     updateBatchSampleButton(sample, spec.sampleStates[slot]);
                     sample.setOnClickListener(v -> {
                         spec.sampleStates[slot] = (spec.sampleStates[slot] + 1) % 3;
@@ -751,16 +751,24 @@ public class MainActivity extends Activity {
         for (int i = 0; i < choices.size(); i++) updateBatchSampleButton(choices.get(i), spec.sampleStates[i]);
     }
 
-    // Keep the platform button background, including its shape and insets.
-    private void disableRipple(Drawable drawable) {
-        if(drawable instanceof RippleDrawable)
-            ((RippleDrawable)drawable).setColor(ColorStateList.valueOf(Color.TRANSPARENT));
+    // Retain the platform content drawable rather than rebuilding the button shape.
+    private Drawable withoutRipple(Drawable drawable) {
+        if(drawable instanceof RippleDrawable) {
+            RippleDrawable ripple=(RippleDrawable)drawable;
+            ArrayList<Drawable> content=new ArrayList<>();
+            for(int i=0;i<ripple.getNumberOfLayers();i++)
+                if(ripple.getId(i)!=android.R.id.mask)content.add(withoutRipple(ripple.getDrawable(i)));
+            if(content.size()==1)return content.get(0);
+            return new LayerDrawable(content.toArray(new Drawable[0]));
+        }
         if(drawable instanceof android.graphics.drawable.DrawableWrapper) {
-            disableRipple(((android.graphics.drawable.DrawableWrapper)drawable).getDrawable());
+            android.graphics.drawable.DrawableWrapper wrapper=(android.graphics.drawable.DrawableWrapper)drawable;
+            wrapper.setDrawable(withoutRipple(wrapper.getDrawable()));
         } else if(drawable instanceof LayerDrawable) {
             LayerDrawable layers=(LayerDrawable)drawable;
-            for(int i=0;i<layers.getNumberOfLayers();i++)disableRipple(layers.getDrawable(i));
+            for(int i=0;i<layers.getNumberOfLayers();i++)layers.setDrawable(i,withoutRipple(layers.getDrawable(i)));
         }
+        return drawable;
     }
 
     private void updateBatchSampleButton(Button button, int state) {
@@ -1089,8 +1097,9 @@ public class MainActivity extends Activity {
                     h.itemView.getLocationOnScreen(screenPosition);overlay.getLocationOnScreen(overlayOrigin);
                     int itemX=screenPosition[0],itemY=screenPosition[1];
                     int action=active?dropAction():0;
-                    ghost.setX(active&&action!=0?pointerX-dragGrabX-overlayOrigin[0]:itemX-overlayOrigin[0]);
-                    ghost.setY(itemY-overlayOrigin[1]);
+                    dragBaseX=active&&action!=0?pointerX-dragGrabX-overlayOrigin[0]:itemX-overlayOrigin[0];
+                    dragBaseY=itemY-overlayOrigin[1];
+                    positionDragGhost();
                     if(active)updateDropPanel(action);
                 }
             }
@@ -1210,14 +1219,23 @@ public class MainActivity extends Activity {
                     }
                 }
             });
-            scaleAnimation.setDuration(300);scaleAnimation.setInterpolator(new android.view.animation.DecelerateInterpolator());scaleAnimation.start();
+            scaleAnimation.addUpdateListener(a->positionDragGhost());
+            scaleAnimation.setDuration(220);scaleAnimation.setInterpolator(new android.view.animation.DecelerateInterpolator());scaleAnimation.start();
             opacityAnimation=android.animation.ObjectAnimator.ofFloat(ghost,"alpha",ghost.getAlpha(),action==0?1f:.6f);
-            opacityAnimation.setDuration(300);opacityAnimation.start();
+            opacityAnimation.setDuration(220);opacityAnimation.start();
             int target=action==1?0xFFD32F2F:action==2?BLUE:WHITE;
-            tintAnimation=android.animation.ValueAnimator.ofArgb(ghostTint,target);tintAnimation.setDuration(300);
+            tintAnimation=android.animation.ValueAnimator.ofArgb(ghostTint,target);tintAnimation.setDuration(220);
             tintAnimation.addUpdateListener(a->{ghostTint=(Integer)a.getAnimatedValue();if(ghost!=null)ghost.setColorFilter(ghostTint,android.graphics.PorterDuff.Mode.MULTIPLY);});tintAnimation.start();
         }
         hoverAction=action;
+    }
+    private void positionDragGhost() {
+        if(ghost==null)return;
+        float amount=Math.max(0f,Math.min(1f,(1f-ghost.getScaleX())*2f));
+        float centeredX=pointerX-overlayOrigin[0]-ghost.getWidth()/2f;
+        float centeredY=pointerY-overlayOrigin[1]-ghost.getHeight()/2f;
+        ghost.setX(dragBaseX+(centeredX-dragBaseX)*amount);
+        ghost.setY(dragBaseY+(centeredY-dragBaseY)*amount);
     }
     private void finishNativeDrag() {
         long id=draggedId;int action=releaseAction;int original=dragOriginalPosition;

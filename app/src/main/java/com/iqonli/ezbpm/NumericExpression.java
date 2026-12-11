@@ -20,6 +20,16 @@ public final class NumericExpression {
     /** Rewrites identifier tokens, never substrings or scientific-notation exponents. */
     public static String renameVariable(String expression,String oldName,String newName) {
         if(expression==null || !validName(oldName) || !validName(newName) || oldName.equals(newName))return expression;
+        return mapIdentifiers(expression,token->token.equals(oldName)?newName:token);
+    }
+
+    public static java.util.Set<String> variables(String expression) {
+        java.util.Set<String> names=new java.util.LinkedHashSet<>();
+        if(expression!=null)mapIdentifiers(expression,token->{names.add(token);return token;});
+        return names;
+    }
+
+    private static String mapIdentifiers(String expression,java.util.function.UnaryOperator<String> map) {
         StringBuilder out=new StringBuilder();
         int i=0;
         while(i<expression.length()) {
@@ -45,7 +55,7 @@ public final class NumericExpression {
                     i+=Character.charCount(c);
                 }
                 String token=expression.substring(start,i);
-                out.append(token.equals(oldName)?newName:token);
+                out.append(map.apply(token));
             } else {
                 i+=Character.charCount(c);out.append(expression,start,i);
             }

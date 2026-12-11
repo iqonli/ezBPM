@@ -157,6 +157,27 @@ final class EditorChecks {
                 AppMessages.error(a,"表达式不能除以零。");
             });
             node("错误",false);node("表达式不能除以零。",false);click("确定");
+            // Android recreates an Activity even before the first BPM measurement.
+            test.runOnMainSync(()->{
+                try {
+                    for(String name:new String[]{"stableBpm","displayBpm"}) {
+                        Field f=MainActivity.class.getDeclaredField(name);f.setAccessible(true);f.set(a,null);
+                    }
+                } catch(ReflectiveOperationException e){throw new IllegalStateException(e);}
+            });
+            Instrumentation.ActivityMonitor monitor=test.addMonitor(MainActivity.class.getName(),null,false);
+            try {
+                test.runOnMainSync(a::recreate);
+                android.app.Activity restored=test.waitForMonitorWithTimeout(monitor,10000);
+                check(restored instanceof MainActivity,"Activity did not recover without a BPM reading");
+                try {
+                    test.waitForIdleSync();
+                    test.runOnMainSync(()->{
+                        check(field((MainActivity)restored,"displayBpm")==null,"Missing BPM was changed into a number");
+                    });
+                } finally { test.runOnMainSync(restored::finish); }
+            } finally { test.removeMonitor(monitor); }
+
         } finally {
             test.runOnMainSync(()->{AppMessages.dismiss(a);a.finish();});test.waitForIdleSync();
             if(backup==null)ProjectStore.clear(test.getTargetContext());else ProjectStore.save(test.getTargetContext(),backup);

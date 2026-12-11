@@ -154,6 +154,8 @@ public class MainActivity extends Activity {
     private AlertDialog variableRenameDialog;
     private boolean variableRenamePending;
     private boolean hotRenderInFlight;
+    private final java.util.Map<DrumLoopRenderer.RenderedLoop,Set<Long>> variableUse=new java.util.WeakHashMap<>();
+    private float dragGrabY;
     private boolean renderPlanInvalid;
     private int sampleJobs;
     private boolean waitingForSamples;
@@ -250,8 +252,8 @@ public class MainActivity extends Activity {
             nextId = state.getLong("nextId", 1L);
             tapUncertain=state.getBoolean("tapUncertain",false);
             if (state.containsKey("bpm")) stableBpm = state.getDouble("bpm");
-            displayBpm = state.containsKey("displayBpm")
-                    ? state.getDouble("displayBpm") : stableBpm;
+            if(state.containsKey("displayBpm"))displayBpm=state.getDouble("displayBpm");
+            else displayBpm=stableBpm;
             String[] savedSamples = state.getStringArray("samples");
             if (savedSamples != null) { resizeSampleBank(savedSamples.length); System.arraycopy(savedSamples, 0, samples, 0, savedSamples.length); }
             String[] savedUris = state.getStringArray("sampleUris");
@@ -678,6 +680,7 @@ public class MainActivity extends Activity {
                     final int slot = y * 4 + x;
                     Button sample = button(String.valueOf(slot + 1), false);
                     sample.setTextSize(17); sample.setPadding(0, 0, 0, 0);
+                    disableRipple(sample.getBackground());
                     updateBatchSampleButton(sample, spec.sampleStates[slot]);
                     sample.setOnClickListener(v -> {
                         spec.sampleStates[slot] = (spec.sampleStates[slot] + 1) % 3;
@@ -746,6 +749,18 @@ public class MainActivity extends Activity {
 
     private void updateBatchSampleButtons(ArrayList<Button> choices, BatchSpec spec) {
         for (int i = 0; i < choices.size(); i++) updateBatchSampleButton(choices.get(i), spec.sampleStates[i]);
+    }
+
+    // Keep the platform button background, including its shape and insets.
+    private void disableRipple(Drawable drawable) {
+        if(drawable instanceof RippleDrawable)
+            ((RippleDrawable)drawable).setColor(ColorStateList.valueOf(Color.TRANSPARENT));
+        if(drawable instanceof android.graphics.drawable.DrawableWrapper) {
+            disableRipple(((android.graphics.drawable.DrawableWrapper)drawable).getDrawable());
+        } else if(drawable instanceof LayerDrawable) {
+            LayerDrawable layers=(LayerDrawable)drawable;
+            for(int i=0;i<layers.getNumberOfLayers();i++)disableRipple(layers.getDrawable(i));
+        }
     }
 
     private void updateBatchSampleButton(Button button, int state) {
@@ -1005,7 +1020,7 @@ public class MainActivity extends Activity {
             if (item.set) buildSet(h.content, item);
             else if (item.play) buildPlay(h.content, item); else buildWait(h.content, item);
             LoopPlaybackEngine.PlaybackPosition position = loopPlayer == null ? null : loopPlayer.getPlaybackPosition();
-            float progress = position == null || !playing ? 0f : position.loop.cardProgress(item.id, position.frame);
+            float progress = position == null || !playing ? 0f : cardProgress(item,position);
             h.progressFill.setLevel(Math.round(progress * 10000f));
             enableTree(h.card, editable() && !multiSelectMode);
             if(item.set && h.content.getTag() instanceof SetControls)setResult(item,(SetControls)h.content.getTag());
@@ -1060,7 +1075,7 @@ public class MainActivity extends Activity {
                     dragVisualLayer.setClipChildren(false);dragVisualLayer.setClipToPadding(false);dragVisualLayer.setElevation(dp(24));
                     overlay.addView(dragVisualLayer,new FrameLayout.LayoutParams(-1,-1));
                     ghost=snapshot(h.itemView,dp(24));
-                    dragGrabX=pointerX-screenPosition[0];ghost.setPivotX(dragGrabX);ghost.setPivotY(pointerY-screenPosition[1]);
+                    dragGrabX=pointerX-screenPosition[0];ghost.setPivotX(dragGrabX);dragGrabY=pointerY-screenPosition[1];ghost.setPivotY(dragGrabY);
                     fabGhost=snapshot(addButton,dp(40));
                     addButton.setVisibility(View.INVISIBLE);h.itemView.setAlpha(0);
                     performHaptic(h.itemView, HAPTIC_LONG_PRESS);
@@ -1177,15 +1192,29 @@ public class MainActivity extends Activity {
             if(scaleAnimation!=null)scaleAnimation.cancel();
             if(opacityAnimation!=null)opacityAnimation.cancel();
             if(tintAnimation!=null)tintAnimation.cancel();
+            if(action!=0) {
+                ghost.setPivotX(ghost.getWidth()/2f);
+                ghost.setPivotY(ghost.getHeight()/2f);
+            }
             float scale=action==0?1f:.5f;
             scaleAnimation=android.animation.ObjectAnimator.ofPropertyValuesHolder(ghost,
                 android.animation.PropertyValuesHolder.ofFloat("scaleX",ghost.getScaleX(),scale),
                 android.animation.PropertyValuesHolder.ofFloat("scaleY",ghost.getScaleY(),scale));
-            scaleAnimation.setDuration(120);scaleAnimation.setInterpolator(new android.view.animation.DecelerateInterpolator());scaleAnimation.start();
+            final android.widget.ImageView animatedGhost=ghost;
+            if(action==0)scaleAnimation.addListener(new android.animation.AnimatorListenerAdapter(){
+                private boolean cancelled;
+                @Override public void onAnimationCancel(android.animation.Animator a){cancelled=true;}
+                @Override public void onAnimationEnd(android.animation.Animator a){
+                    if(!cancelled && ghost==animatedGhost && hoverAction==0) {
+                        ghost.setPivotX(dragGrabX);ghost.setPivotY(dragGrabY);
+                    }
+                }
+            });
+            scaleAnimation.setDuration(300);scaleAnimation.setInterpolator(new android.view.animation.DecelerateInterpolator());scaleAnimation.start();
             opacityAnimation=android.animation.ObjectAnimator.ofFloat(ghost,"alpha",ghost.getAlpha(),action==0?1f:.6f);
-            opacityAnimation.setDuration(220);opacityAnimation.start();
+            opacityAnimation.setDuration(300);opacityAnimation.start();
             int target=action==1?0xFFD32F2F:action==2?BLUE:WHITE;
-            tintAnimation=android.animation.ValueAnimator.ofArgb(ghostTint,target);tintAnimation.setDuration(120);
+            tintAnimation=android.animation.ValueAnimator.ofArgb(ghostTint,target);tintAnimation.setDuration(300);
             tintAnimation.addUpdateListener(a->{ghostTint=(Integer)a.getAnimatedValue();if(ghost!=null)ghost.setColorFilter(ghostTint,android.graphics.PorterDuff.Mode.MULTIPLY);});tintAnimation.start();
         }
         hoverAction=action;
@@ -1796,6 +1825,12 @@ public class MainActivity extends Activity {
             if(button!=null){button.setBackgroundTintList(ColorStateList.valueOf(0xFFEEEEEE));button.setTextColor(FG);}
         }
     }
+    private float cardProgress(CardItem item,LoopPlaybackEngine.PlaybackPosition position) {
+        if(!playing || position==null)return 0f;
+        if(item.set)return variableUse.getOrDefault(position.loop,Collections.emptySet()).contains(item.id)?1f:0f;
+        return position.loop.cardProgress(item.id,position.frame);
+    }
+
     private void updateCardProgress(){
         if(loopPlayer==null)return;LoopPlaybackEngine.PlaybackPosition p=loopPlayer.getPlaybackPosition();
         if(p==null){resetCardProgress();return;}updateCardProgress(p);
@@ -1804,7 +1839,7 @@ public class MainActivity extends Activity {
         if(list==null||adapter==null||p==null)return;
         for(int i=0;i<cards.size();i++){
             RecyclerView.ViewHolder holder=list.findViewHolderForAdapterPosition(i);
-            if(holder instanceof CardHolder)((CardHolder)holder).progressFill.setLevel(Math.round(p.loop.cardProgress(cards.get(i).id,p.frame)*10000f));
+            if(holder instanceof CardHolder)((CardHolder)holder).progressFill.setLevel(Math.round(cardProgress(cards.get(i),p)*10000f));
         }
     }
     private void resetCardProgress(){
@@ -2311,9 +2346,11 @@ public class MainActivity extends Activity {
         renderFuture = backendExecutor.submit(() -> {
             if (generation != renderGeneration.get() || Thread.currentThread().isInterrupted()) return;
             DrumLoopRenderer.RenderedLoop rendered = null;
+            Set<Long> usedVariables=Collections.emptySet();
             String failure = null;
             try {
                 LoopProgram program = LoopProgram.validate(commands);
+                usedVariables=VariableUsage.usedCardIds(commands,cardIds);
                 final ArrayList<DrumLoopRenderer.Card> plan = new ArrayList<>();
                 for (int i=0; i<commands.size(); i++) {
                     LoopFormatCodec.Command c = commands.get(i);
@@ -2334,6 +2371,7 @@ public class MainActivity extends Activity {
                 failure = error.getMessage() == null ? "播放计划无效" : error.getMessage();
             }
             final DrumLoopRenderer.RenderedLoop result = rendered;
+            final Set<Long> renderedVariableUse=usedVariables;
             final String errorMessage = failure;
             mainHandler.post(() -> {
                 if (isFinishing() || isDestroyed() || generation != renderGeneration.get()) return;
@@ -2348,6 +2386,7 @@ public class MainActivity extends Activity {
                     if (startWhenReady) AppMessages.error(this, "无法渲染循环：" + errorMessage);
                     return;
                 }
+                variableUse.put(result,renderedVariableUse);
                 if (startWhenReady) {
                     try {
                         loopPlayer.start(result);

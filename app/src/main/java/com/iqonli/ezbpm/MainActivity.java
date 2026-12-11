@@ -444,8 +444,6 @@ public class MainActivity extends Activity {
         LinearLayout strip = compact() ? row() : column();
         strip.setBackgroundColor(WHITE); body.addView(strip); dragTargets=strip;
         LinearLayout bank = column(); bank.setPadding(dp(12), dp(10), dp(12), dp(8)); bank.setBackgroundColor(WHITE);
-        TextView bankTitle = label("Samples", 13, MUTED); bankTitle.setPadding(dp(4), 0, 0, 0);
-        bank.addView(bankTitle, lp(-1, 24));
         sampleButtons = new Button[8];
         LinearLayout sampleRow = row();
         for (int i = 0; i < 8; i++) {
@@ -1384,13 +1382,13 @@ public class MainActivity extends Activity {
         if (slider != null) {
             slider.setElevation(dp(2));
             slider.setContentDescription("变量 " + item.name + " 滑动条");
-            card.addView(slider,lp(-1,48));
+            card.addView(slider,lp(-1,32));
             LinearLayout bottom=row();
             LinearLayout parameters=row();
             addSliderParameter(parameters,"MIN",item.min,x->item.min=x);
             addSliderParameter(parameters,"MAX",item.max,x->item.max=x);
             addSliderParameter(parameters,"STEP",item.step,x->item.step=x);
-            bottom.addView(parameters,lp(0,-2,3)); bottom.addView(result,lp(0,-2,2));
+            bottom.addView(parameters,lp(0,-2,4)); bottom.addView(result,lp(0,-2,1));
             card.addView(bottom,lp(-1,-2));
         } else card.addView(result,lp(-1,-2));
         SetControls controls=new SetControls(value,slider,result);

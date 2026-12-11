@@ -127,7 +127,7 @@ wait_text("Swing")
 tap_text("Swing")
 wait_text("Normal")
 
-# First install creates exactly PLAY 1/AWAIT and WAIT 120 BPM 1/1.
+# First install creates SET var1=120, PLAY 1~/AWAIT and WAIT var1 BPM 1/1.
 tap_text("Loop")
 wait_text("= 500.00 ms")
 tap_desc("编辑Loop")
@@ -239,8 +239,8 @@ def saved_cards():
     return json.loads(value.text)["cards"]
 
 before_cards = saved_cards()
-if len(before_cards) != 3:
-    raise AssertionError(f"Expected 3 cards before copy test, got {len(before_cards)}")
+if len(before_cards) != 4:
+    raise AssertionError(f"Expected 4 cards before copy test, got {len(before_cards)}")
 original = before_cards[-1]
 handle = find_desc(f"WAIT，卡片 {original['id']}")
 if handle is None:
@@ -248,7 +248,7 @@ if handle is None:
     time.sleep(.4)
     handle = find_desc(f"WAIT，卡片 {original['id']}")
 if handle is None:
-    raise AssertionError("Third card drag handle not visible")
+    raise AssertionError("Last card drag handle not visible")
 target = find_desc("Sample 8, Crash，点击导入，长按恢复内置Sample")
 if target is None:
     raise AssertionError("Copy drop target is not visible")

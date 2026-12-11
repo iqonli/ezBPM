@@ -39,7 +39,7 @@ public final class NumericExpression {
         Parser(String text, Variables variables) { this.text = text; this.variables = variables; }
         void space() { while (pos < text.length() && Character.isWhitespace(text.charAt(pos))) pos++; }
         boolean take(char c) { space(); if (pos < text.length() && text.charAt(pos) == c) { pos++; return true; } return false; }
-        IllegalArgumentException error(String message) { return new IllegalArgumentException(message + "（字符 " + (pos + 1) + "）"); }
+        IllegalArgumentException error(String message) { return new IllegalArgumentException(message + "（字符" + (pos + 1) + "）"); }
         double sum() {
             double n = product();
             while (true) {

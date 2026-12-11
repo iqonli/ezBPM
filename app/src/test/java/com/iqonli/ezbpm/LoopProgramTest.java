@@ -49,6 +49,16 @@ public class LoopProgramTest {
     }
     @Test public void textDiagnosticsUseOriginalLineNumbers() {
         try { LoopFormatCodec.parse("\n\nset,a,missing"); fail("undefined variable accepted"); }
-        catch (IllegalArgumentException expected) { assertTrue(expected.getMessage().contains("第 3 行")); }
+        catch (IllegalArgumentException expected) { assertTrue(expected.getMessage().contains("第3行")); }
+    }
+    @Test public void compactCycleErrorKeepsOneLocationAndTheWholeChain() {
+        try { LoopFormatCodec.parse("set,a,b+1\nset,b,a+1"); fail("cycle accepted"); }
+        catch(IllegalArgumentException expected) {
+            assertEquals("第2行：循环引用：a→b→a",expected.getMessage());
+        }
+        try { LoopFormatCodec.parse("set,a,a+1"); fail("self-reference accepted"); }
+        catch(IllegalArgumentException expected) {
+            assertEquals("第1行：循环引用：a→a",expected.getMessage());
+        }
     }
 }

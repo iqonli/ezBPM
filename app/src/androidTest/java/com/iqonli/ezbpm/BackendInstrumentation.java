@@ -155,10 +155,12 @@ public final class BackendInstrumentation extends Instrumentation {
             await(()->{AtomicBoolean ready=new AtomicBoolean();runOnMainSync(()->ready.set((Integer)field(first,"sampleJobs")==0));return ready.get();});
             runOnMainSync(()->{
                 java.util.List<?> cards=(java.util.List<?>)field(first,"cards");
-                check(cards.size()==2,"first-install loop must contain exactly two cards");
-                Object play=cards.get(0),wait=cards.get(1);
+                check(cards.size()==3,"first-install loop must contain SET, PLAY and WAIT");
+                Object variable=cards.get(0),play=cards.get(1),wait=cards.get(2);
+                check((Boolean)member(variable,"set")&&"var1".equals(member(variable,"name"))&&"120".equals(member(variable,"value")),"default SET var1=120");
+                check((Boolean)member(play,"vibration"),"default PLAY must vibrate");
                 check((Boolean)member(play,"play")&&member(play,"samples").equals(Collections.singletonList(0))&&!(Boolean)member(play,"block"),"default PLAY 1/AWAIT");
-                check(!(Boolean)member(wait,"play")&&"BPM".equals(member(wait,"unit"))&&"120".equals(member(wait,"value"))
+                check(!(Boolean)member(wait,"play")&&"BPM".equals(member(wait,"unit"))&&"var1".equals(member(wait,"value"))
                         &&"1".equals(member(wait,"numerator"))&&"1".equals(member(wait,"denominator")),"default WAIT 120 BPM 1/1");
                 Object playMemory=invokeArg(first,"createCard",boolean.class,true);
                 setMember(playMemory,"samples",new ArrayList<>(Collections.singletonList(4)));setMember(playMemory,"block",true);
@@ -225,7 +227,7 @@ public final class BackendInstrumentation extends Instrumentation {
                 invoke(restored,"updateSampleButtonInteraction");
                 Object list=field(restored,"list");
                 RecyclerView recycler=(RecyclerView)list;
-                RecyclerView.ViewHolder holder=recycler.findViewHolderForAdapterPosition(0);
+                RecyclerView.ViewHolder holder=recycler.findViewHolderForAdapterPosition(1);
                 check(holder!=null,"first card holder missing");
                 ClipDrawable fill=(ClipDrawable)member(holder,"progressFill");
                 check(fill.getLevel()>0,"card handle progress did not follow AudioTrack");

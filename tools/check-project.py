@@ -117,6 +117,13 @@ def main():
     check(not (ROOT / 'CHECK_RESULTS.md').exists() and not (ROOT / 'TERMUX.md').exists(), 'Do not generate removed documents')
     for name in ['UPDATE_NOTES.md','BACKEND_ACCEPTANCE.md','TESTING.md']:
         check((ROOT / 'docs' / name).is_file() and not (ROOT / name).exists(), 'Document must live in docs/: '+name)
+    menu_state=method(activity,'updateMenuState')
+    check('drawable.setTint(enabled ? BLUE : MUTED)' in menu_state and 'drawable.setAlpha(enabled ? 255 : 97)' in menu_state, 'Disabled action icons must turn gray')
+    check('updateMenuState(undoMenu,' in activity and 'updateMenuState(redoMenu,' in activity and 'updateMenuState(editorMenu,' in activity, 'All three actions need disabled feedback')
+    parameter=method(activity,'addSliderParameter')
+    check('LinearLayout cell=row()' in parameter, 'MIN/MAX/STEP labels must be inline with inputs')
+    check('content.setElevation(dp(2))' in activity and 'slider.setElevation(dp(2))' in activity, 'Slider must be above watermark')
+    check('variable.name="var1"' in activity and 'play.vibration=true' in activity and 'wait.value = "var1"' in activity, 'First-run default loop mismatch')
     print('PASS native toolbar, icon fallback, SLIDE transactions/persistence and version alignment')
 
     archive = ROOT / 'app/src/main/samples.zip'

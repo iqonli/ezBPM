@@ -48,7 +48,7 @@ public final class LoopFormatCodec {
         }
         public static Command set(String name, String value, String min, String max, String step) {
             if ((min != null || max != null || step != null) && (min == null || max == null || step == null))
-                throw new IllegalArgumentException("min、max、step 必须同时提供");
+                throw new IllegalArgumentException("min、max、step必须同时提供");
             return new Command(false,false,Collections.emptyList(),false,value,null,null,null,true,name,min,max,step);
         }
         public static Command waitFor(String value,String unit,String numerator,String denominator) {
@@ -137,7 +137,7 @@ public final class LoopFormatCodec {
     private static List<Command> parseJson(String text) {
         final Object root;
         try{root=new JsonParser(text).parse();}
-        catch(IllegalArgumentException e){throw new IllegalArgumentException("JSON format invalid: "+e.getMessage(),e);}
+        catch(IllegalArgumentException e){throw new IllegalArgumentException("JSON format invalid:"+e.getMessage(),e);}
         if(!(root instanceof List<?>))throw new IllegalArgumentException("JSON root must be an array");
         List<?> items=(List<?>)root; ArrayList<Command> commands=new ArrayList<>(items.size());
         for(int i=0;i<items.size();i++){
@@ -222,11 +222,11 @@ public final class LoopFormatCodec {
         }
         try { LoopProgram.validate(commands); }
         catch (IllegalArgumentException invalid) {
-            java.util.regex.Matcher m = java.util.regex.Pattern.compile("第 (\\d+) 项").matcher(invalid.getMessage());
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("第(\\d+)项").matcher(invalid.getMessage());
             StringBuffer message = new StringBuffer();
             while (m.find()) {
                 int index = Integer.parseInt(m.group(1)) - 1;
-                m.appendReplacement(message, "第 " + sourceLines.get(index) + " 行");
+                m.appendReplacement(message, "第" + sourceLines.get(index) + "行");
             }
             m.appendTail(message);
             throw new IllegalArgumentException(message.toString(), invalid);
@@ -252,7 +252,9 @@ public final class LoopFormatCodec {
             missing.removeAll(fields.keySet());
             HashSet<String> extra = new HashSet<>(fields.keySet());
             extra.removeAll(expected);
-            throw itemError(index, "Fields are incomplete; missing " + missing + "; unexpected " + extra);
+            String message=missing.isEmpty() ? "" : "缺少字段：" + String.join(",",new java.util.TreeSet<>(missing));
+            if(!extra.isEmpty())message+=(message.isEmpty()?"":"；") + "多余字段：" + String.join(",",new java.util.TreeSet<>(extra));
+            throw itemError(index,message);
         }
     }
 
@@ -345,11 +347,11 @@ public final class LoopFormatCodec {
     }
 
     private static IllegalArgumentException itemError(int index, String message) {
-        return new IllegalArgumentException("第 " + (index + 1) + " 项：" + message);
+        return new IllegalArgumentException("第" + (index + 1) + "项：" + message);
     }
 
     private static IllegalArgumentException lineError(int index, String message) {
-        return new IllegalArgumentException("第 " + (index + 1) + " 行：" + message);
+        return new IllegalArgumentException("第" + (index + 1) + "行：" + message);
     }
 
     /** Tolerant parser for pasted drafts; serialized output is always canonical JSON. */
@@ -440,11 +442,11 @@ public final class LoopFormatCodec {
                     case 'r': value.append('\r'); break;
                     case 't': value.append('\t'); break;
                     case 'u':
-                        if (position + 4 > source.length()) fail("Unicode 转义不完整");
+                        if (position + 4 > source.length()) fail("Unicode转义不完整");
                         int code = 0;
                         for (int i = 0; i < 4; i++) {
                             int digit = Character.digit(source.charAt(position++), 16);
-                            if (digit < 0) fail("Unicode 转义无效");
+                            if (digit < 0) fail("Unicode转义无效");
                             code = (code << 4) | digit;
                         }
                         value.append((char) code);
@@ -545,11 +547,11 @@ public final class LoopFormatCodec {
         }
 
         private void expect(char expected) {
-            if (!consume(expected)) fail("缺少字符 " + expected);
+            if (!consume(expected)) fail("缺少字符：" + expected);
         }
 
         private void fail(String message) {
-            throw new IllegalArgumentException("位置 " + (position + 1) + "：" + message);
+            throw new IllegalArgumentException("位置" + (position + 1) + "：" + message);
         }
 
         private static boolean isDigit(char c) {

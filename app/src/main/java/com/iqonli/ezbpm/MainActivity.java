@@ -227,9 +227,11 @@ public class MainActivity extends Activity {
 
         if (state == null) {
             if (!loadProject()) {
-                cards.add(new CardItem(nextId++, true));
+                CardItem variable = new CardItem(nextId++,false);
+                variable.set=true; variable.name="var1"; variable.value="120"; cards.add(variable);
+                CardItem play = new CardItem(nextId++,true); play.vibration=true; cards.add(play);
                 CardItem wait = new CardItem(nextId++, false);
-                wait.value = "120";
+                wait.value = "var1";
                 cards.add(wait);
                 saveProjectNow();
             }
@@ -878,7 +880,7 @@ public class MainActivity extends Activity {
             playIcon(playButton);
         }
         if (renderButton != null) renderButton.setEnabled(!playing);
-        if (editorMenu != null) editorMenu.setEnabled(editable());
+        if (editorMenu != null) updateMenuState(editorMenu,editable());
         updateSampleButtonInteraction();
         updateFab();
         if (adapter != null && sliderEditingId<0 && !(getCurrentFocus() instanceof EditText)) adapter.notifyDataSetChanged();
@@ -937,7 +939,9 @@ public class MainActivity extends Activity {
             FrameLayout.LayoutParams gp = new FrameLayout.LayoutParams(dp(40), -1, Gravity.START);
             card.addView(drag, gp);
 
+            drag.setElevation(dp(2));
             LinearLayout content = column();
+            content.setElevation(dp(2));
             FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(-1, -2);
             cp.setMargins(dp(48), dp(8), dp(10), dp(8)); card.addView(content, cp);
             return new CardHolder(card, content, watermark, drag, progressFill);
@@ -1378,6 +1382,7 @@ public class MainActivity extends Activity {
         SeekBar slider = item.slide ? new SeekBar(this) : null;
         TextView result=label("",13,MUTED); result.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         if (slider != null) {
+            slider.setElevation(dp(2));
             slider.setContentDescription("变量 " + item.name + " 滑动条");
             card.addView(slider,lp(-1,48));
             LinearLayout bottom=row();
@@ -1418,11 +1423,11 @@ public class MainActivity extends Activity {
     }
 
     private void addSliderParameter(LinearLayout parent,String title,String initial,Changed changed) {
-        LinearLayout cell=column();
+        LinearLayout cell=row();
         TextView caption=label(title,10,MUTED); caption.setGravity(Gravity.CENTER);
-        cell.addView(caption,lp(-1,16));
+        cell.addView(caption,lp(-2,48));
         EditText input=input(initial,title); input.setTextSize(13);
-        cell.addView(input,lp(-1,48)); parent.addView(cell,lp(0,-2,1));
+        cell.addView(input,lp(0,48,1)); parent.addView(cell,lp(0,48,1));
         watch(input,x->{changed.value(x);onNumericEdited();});
     }
 
@@ -2071,7 +2076,7 @@ public class MainActivity extends Activity {
 
     @Override public boolean onPrepareOptionsMenu(Menu menu) {
         updateHistoryButtons();
-        if (editorMenu != null) editorMenu.setVisible(drumPage).setEnabled(editable());
+        if (editorMenu != null) { editorMenu.setVisible(drumPage); updateMenuState(editorMenu,editable()); }
         return super.onPrepareOptionsMenu(menu);
     }
 
@@ -2104,11 +2109,21 @@ public class MainActivity extends Activity {
 
     private void onNumericEdited() { onProjectEdited(); }
 
+    private void updateMenuState(MenuItem item,boolean enabled) {
+        item.setEnabled(enabled);
+        Drawable drawable=item.getIcon();
+        if(drawable!=null) {
+            drawable.mutate(); drawable.setTint(enabled ? BLUE : MUTED);
+            drawable.setAlpha(enabled ? 255 : 97);
+        }
+    }
+
     private void updateHistoryButtons() {
         if (undoMenu == null || history == null) return;
         boolean pending = !snapshot().equals(history.current());
-        undoMenu.setVisible(drumPage).setEnabled(editable() && (pending || history.canUndo()));
-        redoMenu.setVisible(drumPage).setEnabled(editable() && !pending && history.canRedo());
+        undoMenu.setVisible(drumPage); redoMenu.setVisible(drumPage);
+        updateMenuState(undoMenu,editable() && (pending || history.canUndo()));
+        updateMenuState(redoMenu,editable() && !pending && history.canRedo());
     }
 
     private void restoreHistory(boolean redo) {
@@ -2238,7 +2253,7 @@ public class MainActivity extends Activity {
                     if (!c.play) {
                         try { c = program.resolveWait(c); }
                         catch (IllegalArgumentException invalid) {
-                            throw new IllegalArgumentException("第 " + (i + 1) + " 张卡片：" + invalid.getMessage(),invalid);
+                            throw new IllegalArgumentException("第" + (i + 1) + "张卡片：" + invalid.getMessage(),invalid);
                         }
                     }
                     ArrayList<Integer> zeroBased = new ArrayList<>();
@@ -2524,7 +2539,7 @@ public class MainActivity extends Activity {
                 for (LoopFormatCodec.Command command : parsed.commands) {
                     if (command.play) {
                         for (int sample : command.samples) {
-                            if (sample > samples.length) throw new IllegalArgumentException("Sample " + sample + " 不存在。");
+                            if (sample > samples.length) throw new IllegalArgumentException("Sample" + sample + "不存在");
                         }
                     }
                     CardItem item = new CardItem(stagedNextId++, command.play);

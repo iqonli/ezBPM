@@ -4,7 +4,7 @@
 
 ## 原生顶栏与图标
 
-主页自绘顶栏替换为原生 ActionBar，参照 ezCD。保留撤销、重做、编辑 Loop、设置和多选返回；空间不足时部分操作进入系统溢出菜单，编辑 Loop 优先直接显示。
+主页自绘顶栏替换为原生 ActionBar，参照 ezCD。保留撤销、重做、编辑 Loop、设置和多选返回；撤销、重做、编辑 Loop、设置四个按钮均直接显示，不收进溢出菜单。
 
 功能图标统一采用 ezCD 的系统资源优先策略：系统存在对应图标就使用系统图标，否则使用内置图标；由原调用处保留原颜色，不添加换色或主题功能。应用启动图标维持原样。
 
@@ -72,8 +72,12 @@ min/max/step 同时出现时展示滑动模式，同时省略时展示普通 SET
 
 ## 验证和发布
 
-按要求不在本地编译。已执行静态检查；详情见 CHECK_RESULTS.md。
+按要求不在本地编译。检查结果直接在聊天及 GitHub Actions 中提供。
 
 Source checks and debug APK 在 main 推送、PR 或手动触发后执行静态检查、JUnit 测试、Debug 和测试 APK 编译。Backend emulator acceptance 保持手动运行，补充原生顶栏、SLIDE 表达式保留、拖动数值化、单步撤销与保存恢复检查。
 
-原有 Build ezBPM APK 签名流程和四项 IQONLI_1 secrets 维持不变，仅推进 APK 名称、版本校验及发布信息到 1.0.4 / 5。Termux 提交步骤见 TERMUX.md。
+原有 Build ezBPM APK 签名流程和四项 IQONLI_1 secrets 维持不变，仅推进 APK 名称、版本校验及发布信息到 1.0.4 / 5。Termux 提交步骤直接在聊天中提供。
+
+## 同版本布局修正
+
+保持 1.0.4 / versionCode 5。设置正文统一使用与 ezCD 一致的灰色（#757575），正文后补 16dp 段落间隔；顶栏四个按钮全部直接显示，按钮样式保持不变。说明文档统一收至 docs/，不再附带检查记录与 Termux 操作文档。

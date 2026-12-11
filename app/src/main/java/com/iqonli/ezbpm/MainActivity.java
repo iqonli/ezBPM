@@ -2064,9 +2064,8 @@ public class MainActivity extends Activity {
         MenuItem settings = menu.add(0,MENU_SETTINGS,3,"设置").setIcon(icon(R.drawable.ic_settings,BLUE));
         for (MenuItem item : new MenuItem[]{undoMenu,redoMenu,editorMenu,settings}) {
             item.setContentDescription(item.getTitle());
-            item.setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+            item.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
         }
-        editorMenu.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
         return true;
     }
 

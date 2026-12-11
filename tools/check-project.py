@@ -110,6 +110,13 @@ def main():
     check('versionName "1.0.4"' in gradle and 'versionCode 5' in gradle, 'Version must advance to 1.0.4 (5)')
     release=(ROOT / '.github/workflows/build-apk.yml').read_text()
     check('ezBPM-1.0.4.apk' in release and "versionCode='5'" in release, 'Release workflow version mismatch')
+    check('SHOW_AS_ACTION_IF_ROOM' not in method(activity, 'onCreateOptionsMenu'), 'All four toolbar actions must stay visible')
+    check('item.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)' in activity, 'Toolbar actions must be ALWAYS visible')
+    check('intro.setTextColor' not in settings, 'Settings paragraph must use the existing gray label color')
+    check(settings.count('new LinearLayout.LayoutParams(1,dp(16))')==2, 'Paragraph needs spacing before and after')
+    check(not (ROOT / 'CHECK_RESULTS.md').exists() and not (ROOT / 'TERMUX.md').exists(), 'Do not generate removed documents')
+    for name in ['UPDATE_NOTES.md','BACKEND_ACCEPTANCE.md','TESTING.md']:
+        check((ROOT / 'docs' / name).is_file() and not (ROOT / name).exists(), 'Document must live in docs/: '+name)
     print('PASS native toolbar, icon fallback, SLIDE transactions/persistence and version alignment')
 
     archive = ROOT / 'app/src/main/samples.zip'

@@ -2,7 +2,7 @@
 
 Android Tap Tempo 与卡片式 Loop 鼓机。包名 `com.iqonli.ezbpm`，版本 `1.0.4`，versionCode `5`。
 
-[下载 APK](https://github.com/iqonli/ezBPM/releases/latest) · [简单完整的实机测试步骤](TESTING.md)
+[下载 APK](https://github.com/iqonli/ezBPM/releases/latest) · [简单完整的实机测试步骤](docs/TESTING.md)
 
 ## Tap Tempo
 
@@ -10,7 +10,7 @@ Normal 使用最近最多 16 个有效间隔的算术平均值计算 BPM；Swing
 
 ## Loop
 
-本次更新说明见 [UPDATE_NOTES.md](UPDATE_NOTES.md)，手机提交步骤见 [TERMUX.md](TERMUX.md)。
+本次更新说明见 [UPDATE_NOTES.md](docs/UPDATE_NOTES.md)。
 
 - 支持 PLAY、WAIT、SET 三种卡片。PLAY 可同时选多个 Samples；AWAIT 立即继续，BLOCK 等待最长的 Sample。SET 为全局数值变量，不占播放时间。可切换为 SLIDE，仍使用 set 语法，通过 min/max/step 增加滑动条。
 - WAIT 的数值及分子、分母支持变量和基本数学表达式；支持 BPM/ms 和小数分数，时长为 `60000 / BPM × n / m` 或 `value × n / m`。

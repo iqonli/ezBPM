@@ -17,6 +17,42 @@ public final class NumericExpression {
         return true;
     }
 
+    /** Rewrites identifier tokens, never substrings or scientific-notation exponents. */
+    public static String renameVariable(String expression,String oldName,String newName) {
+        if(expression==null || !validName(oldName) || !validName(newName) || oldName.equals(newName))return expression;
+        StringBuilder out=new StringBuilder();
+        int i=0;
+        while(i<expression.length()) {
+            int start=i,c=expression.codePointAt(i);
+            if((c>='0'&&c<='9') || c=='.') {
+                i++;
+                while(i<expression.length() && expression.charAt(i)>='0' && expression.charAt(i)<='9')i++;
+                if(c!='.' && i<expression.length() && expression.charAt(i)=='.') {
+                    i++;
+                    while(i<expression.length() && expression.charAt(i)>='0' && expression.charAt(i)<='9')i++;
+                }
+                if(i<expression.length() && (expression.charAt(i)=='e'||expression.charAt(i)=='E')) {
+                    i++;
+                    if(i<expression.length() && (expression.charAt(i)=='+'||expression.charAt(i)=='-'))i++;
+                    while(i<expression.length() && expression.charAt(i)>='0' && expression.charAt(i)<='9')i++;
+                }
+                out.append(expression,start,i);
+            } else if(c=='_' || Character.isUnicodeIdentifierStart(c)) {
+                i+=Character.charCount(c);
+                while(i<expression.length()) {
+                    c=expression.codePointAt(i);
+                    if(c!='_' && !Character.isUnicodeIdentifierPart(c))break;
+                    i+=Character.charCount(c);
+                }
+                String token=expression.substring(start,i);
+                out.append(token.equals(oldName)?newName:token);
+            } else {
+                i+=Character.charCount(c);out.append(expression,start,i);
+            }
+        }
+        return out.toString();
+    }
+
     public static double evaluate(String expression, Variables variables) {
         if (expression == null || expression.length() > 4096)
             throw new IllegalArgumentException("表达式为空或过长");

@@ -149,7 +149,8 @@ public final class TapTempoEngine {
         int intervals = mode == Mode.NORMAL
                 ? normalIntervals.size()
                 : swingBeatLengths.size() * 2 + (pendingSwingInterval == null ? 0 : 1);
-        return new Result(mode, bpm, acceptedTaps, intervals, tempoReset);
+        return new Result(mode, bpm, acceptedTaps, intervals, tempoReset,
+                mode==Mode.NORMAL ? suspectNormal!=null : suspectSwing!=null);
     }
 
     private static boolean deviates(double value, double baseline, double threshold) {
@@ -179,14 +180,16 @@ public final class TapTempoEngine {
         public final int acceptedTaps;
         public final int intervalCount;
         public final boolean tempoReset;
+        public final boolean tempoChangePending;
 
         private Result(Mode mode, double bpm, int acceptedTaps,
-                       int intervalCount, boolean tempoReset) {
+                       int intervalCount, boolean tempoReset, boolean tempoChangePending) {
             this.mode = mode;
             this.bpm = bpm;
             this.acceptedTaps = acceptedTaps;
             this.intervalCount = intervalCount;
             this.tempoReset = tempoReset;
+            this.tempoChangePending = tempoChangePending;
         }
 
         public boolean isStable() {

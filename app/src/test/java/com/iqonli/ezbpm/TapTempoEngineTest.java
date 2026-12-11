@@ -221,5 +221,29 @@ public class TapTempoEngineTest {
         for(int ms:new int[]{375,125,375,125,525,175,375,125}) {t+=ms;e.tap(t);}
         assertEquals(120,e.getBpm(),.001); // beat lengths 500,500,700,500 -> all 500
     }
+    @Test public void pendingFlagDoesNotEraseInternalTempoAndClearsAfterRepair() {
+        TapTempoEngine e=warmNormal();
+        TapTempoEngine.Result suspect=e.tap(2200);
+        assertTrue(suspect.tempoChangePending);assertFalse(suspect.tempoReset);
+        assertEquals(120,e.getBpm(),.001);assertTrue(suspect.isStable());
+        assertTrue(e.tap(2250).tempoChangePending); // ignored accidental tap
+        TapTempoEngine.Result repaired=e.tap(2700);
+        assertFalse(repaired.tempoChangePending);assertEquals(120,repaired.bpm,.001);
+    }
+    @Test public void confirmedTempoChangeClearsPendingFlag() {
+        TapTempoEngine e=warmNormal();assertTrue(e.tap(1850).tempoChangePending);
+        TapTempoEngine.Result changed=e.tap(2210);
+        assertTrue(changed.tempoReset);assertFalse(changed.tempoChangePending);
+        assertEquals(60000.0/355,changed.bpm,.001);
+    }
+    @Test public void swingPendingFlagWaitsForCompleteBeatsAndResetClearsIt() {
+        TapTempoEngine e=new TapTempoEngine();e.setMode(TapTempoEngine.Mode.SWING);
+        long t=0;e.tap(t);
+        for(int ms:new int[]{375,125,375,125,525,175}) {t+=ms;e.tap(t);}
+        assertTrue(e.tap(t).tempoChangePending);
+        t+=375;assertTrue(e.tap(t).tempoChangePending);
+        t+=125;assertFalse(e.tap(t).tempoChangePending);assertEquals(120,e.getBpm(),.001);
+        e.reset();assertFalse(e.tap(10000).tempoChangePending);
+    }
 }
 

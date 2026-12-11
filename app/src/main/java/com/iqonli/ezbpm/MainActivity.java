@@ -100,6 +100,7 @@ public class MainActivity extends Activity {
     private int importing = -1, taps;
     private Double stableBpm;
     private Double displayBpm;
+    private boolean tapUncertain;
     private FrameLayout pageHost;
     private LinearLayout root;
     private TextView[] tabs = new TextView[2];
@@ -150,6 +151,8 @@ public class MainActivity extends Activity {
     private Runnable hotRenderTask;
     private Runnable saveTask;
     private boolean startPending;
+    private AlertDialog variableRenameDialog;
+    private boolean variableRenamePending;
     private boolean hotRenderInFlight;
     private boolean renderPlanInvalid;
     private int sampleJobs;
@@ -245,6 +248,7 @@ public class MainActivity extends Activity {
             taps = state.getInt("taps");
             importing = state.getInt("importing", -1);
             nextId = state.getLong("nextId", 1L);
+            tapUncertain=state.getBoolean("tapUncertain",false);
             if (state.containsKey("bpm")) stableBpm = state.getDouble("bpm");
             displayBpm = state.containsKey("displayBpm")
                     ? state.getDouble("displayBpm") : stableBpm;
@@ -278,13 +282,17 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onSaveInstanceState(Bundle out) {
-        finishSliderGesture(); clearInput(); commitHistory();
+        if(variableRenameDialog!=null)variableRenameDialog.dismiss();
+        finishSliderGesture(); clearInput();
+        if(variableRenameDialog!=null)variableRenameDialog.dismiss();
+        commitHistory();
         super.onSaveInstanceState(out);
         out.putBoolean("drum", drumPage); out.putBoolean("swing", swing); out.putBoolean("locked", locked);
         out.putBoolean("playing", playing); out.putInt("taps", taps); out.putLong("nextId", nextId);
         out.putInt("importing", importing); out.putStringArray("samples", samples);
         out.putStringArray("sampleUris", sampleUris);
         out.putBooleanArray("sampleBuiltIn", sampleBuiltIn);
+        out.putBoolean("tapUncertain",tapUncertain);
         if (stableBpm != null) out.putDouble("bpm", stableBpm);
         if (displayBpm != null) out.putDouble("displayBpm", displayBpm);
         ArrayList<Bundle> saved = new ArrayList<>(); for (CardItem c : cards) saved.add(c.save());
@@ -362,7 +370,7 @@ public class MainActivity extends Activity {
         tapSurface.setContentDescription("点击测速区域");
         pageHost.addView(tapSurface, new FrameLayout.LayoutParams(-1, -1));
         LinearLayout center = column(); center.setGravity(Gravity.CENTER);
-        tapValue = label(displayBpm == null ? "TAP" : format(displayBpm), 88, FG);
+        tapValue = label(tapUncertain || displayBpm == null ? "TAP" : format(displayBpm), 88, FG);
         tapValue.setTypeface(Typeface.create("sans-serif-light", 0)); tapValue.setGravity(Gravity.CENTER);
         tapValue.setAutoSizeTextTypeUniformWithConfiguration(32, 88, 1, TypedValue.COMPLEX_UNIT_SP);
         center.addView(tapValue, lp(-1, compact() ? 80 : 116));
@@ -373,6 +381,8 @@ public class MainActivity extends Activity {
             TapTempoEngine.Result result = tempoEngine.tap(SystemClock.elapsedRealtime());
             taps = result.acceptedTaps;
             setTapResult(result.isStable() ? result.bpm : null);
+            tapUncertain=result.tempoChangePending;
+            refreshTapValue();
             beatMarks.invalidate();
             performHaptic(v, HAPTIC_TAP);
         });
@@ -387,7 +397,7 @@ public class MainActivity extends Activity {
         mode.setOnClickListener(v -> {
             swing = !swing;
             tempoEngine.setMode(swing ? TapTempoEngine.Mode.SWING : TapTempoEngine.Mode.NORMAL);
-            taps = 0; beatMarks.invalidate();
+            taps = 0; tapUncertain=false; refreshTapValue(); beatMarks.invalidate();
             mode.setText(swing ? "Swing" : "Normal"); swap(mode);
             saveProjectDebounced();
         });
@@ -406,6 +416,7 @@ public class MainActivity extends Activity {
     }
 
     public void setTapResult(Double bpm) {
+        tapUncertain=false;
         stableBpm = bpm != null && Double.isFinite(bpm) && bpm > 0 ? bpm : null;
         // Every new TAP result replaces any temporary display scaling with the engine's 1x BPM.
         displayBpm = stableBpm;
@@ -413,7 +424,7 @@ public class MainActivity extends Activity {
     }
 
     private void applyDisplayScale(double factor) {
-        if (displayBpm == null) return;
+        if (tapUncertain || displayBpm == null) return;
         double scaled = displayBpm * factor;
         if (!Double.isFinite(scaled) || scaled <= 0) return;
         displayBpm = scaled;
@@ -422,7 +433,7 @@ public class MainActivity extends Activity {
 
     private void refreshTapValue() {
         if (tapValue != null) {
-            tapValue.setText(displayBpm == null ? "TAP" : format(displayBpm));
+            tapValue.setText(tapUncertain || displayBpm == null ? "TAP" : format(displayBpm));
         }
     }
 
@@ -1230,7 +1241,9 @@ public class MainActivity extends Activity {
         syncVisualUpdates();
     }
     @Override protected void onPause(){
+        if(variableRenameDialog!=null)variableRenameDialog.dismiss();
         finishSliderGesture(); clearInput();
+        if(variableRenameDialog!=null)variableRenameDialog.dismiss();
         feedbackResumed = false;
         Choreographer.getInstance().removeFrameCallback(copyFrameCallback);
         Choreographer.getInstance().removeFrameCallback(visualFrameCallback);
@@ -1406,7 +1419,7 @@ public class MainActivity extends Activity {
         } else card.addView(result,lp(-1,-2));
         SetControls controls=new SetControls(value,slider,result);
         card.setTag(controls);
-        watch(name,x->{item.name=x; onNumericEdited();});
+        watch(name,x->renameSetVariable(item,x));
         watch(value,x->{item.value=x; onNumericEdited();});
         if (slider != null) slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onStartTrackingTouch(SeekBar bar) {
@@ -1422,6 +1435,50 @@ public class MainActivity extends Activity {
             @Override public void onStopTrackingTouch(SeekBar bar) { finishSliderGesture(); }
         });
         setResult(item,controls);
+    }
+
+    static boolean renameVariableReferences(List<CardItem> items,String oldName,String newName,boolean apply) {
+        boolean changed=false;
+        for(CardItem item:items) {
+            if(item.play && !item.set)continue;
+            String value=NumericExpression.renameVariable(item.value,oldName,newName);
+            String n=NumericExpression.renameVariable(item.numerator,oldName,newName);
+            String d=NumericExpression.renameVariable(item.denominator,oldName,newName);
+            String min=NumericExpression.renameVariable(item.min,oldName,newName);
+            String max=NumericExpression.renameVariable(item.max,oldName,newName);
+            String step=NumericExpression.renameVariable(item.step,oldName,newName);
+            if(!value.equals(item.value) || (item.set
+                    ? !min.equals(item.min)||!max.equals(item.max)||!step.equals(item.step)
+                    : !n.equals(item.numerator)||!d.equals(item.denominator)))changed=true;
+            if(apply) {
+                item.value=value;
+                if(item.set){item.min=min;item.max=max;item.step=step;}
+                else {item.numerator=n;item.denominator=d;}
+            }
+        }
+        return changed;
+    }
+
+    private void renameSetVariable(CardItem item,String next) {
+        if(variableRenameDialog!=null)variableRenameDialog.dismiss();
+        String old=item.name;
+        item.name=next;
+        if(!NumericExpression.validName(old) || !NumericExpression.validName(next)
+                || !renameVariableReferences(cards,old,next,false)) {
+            onNumericEdited();return;
+        }
+        variableRenamePending=true;
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("变量重命名")
+                .setMessage("重命名所有"+old+"为"+next+"？")
+                .setNegativeButton("拒绝",null)
+                .setPositiveButton("重命名",(d,which)->renameVariableReferences(cards,old,next,true)).create();
+        variableRenameDialog=dialog;
+        dialog.setOnDismissListener(d->{
+            variableRenameDialog=null;variableRenamePending=false;
+            if(adapter!=null)adapter.notifyDataSetChanged();
+            onProjectEdited();
+        });
+        dialog.show();
     }
 
     private void applySliderProgress(CardItem item,SetControls controls,int progress) {
@@ -2106,7 +2163,7 @@ public class MainActivity extends Activity {
     private LoopSnapshot snapshot() { return LoopSnapshot.capture(cards, playMemory, waitMemory); }
 
     private void commitHistory() {
-        if (history == null || restoringHistory || sliderEditingId>=0) return;
+        if (history == null || restoringHistory || variableRenamePending || sliderEditingId>=0) return;
         LoopSnapshot next = snapshot();
         Set<Long> before = new HashSet<>();
         for (LoopSnapshot.Card card : history.current().cards()) before.add(card.id());
@@ -2314,6 +2371,7 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        if(variableRenameDialog!=null)variableRenameDialog.dismiss();
         AppMessages.dismiss(this);
         Choreographer.getInstance().removeFrameCallback(copyFrameCallback);
         playing=false;

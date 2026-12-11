@@ -87,13 +87,13 @@ jobs:
             -PezbpmKeyPassword="$EZBPM_KEY_PASSWORD"
 
       - name: Rename APK
-        run: cp app/build/outputs/apk/release/app-release.apk "ezBPM-1.0.3.apk"
+        run: cp app/build/outputs/apk/release/app-release.apk "ezBPM-1.0.4.apk"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: ezBPM-apk
-          path: "ezBPM-1.0.3.apk"
+          path: "ezBPM-1.0.4.apk"
           if-no-files-found: error
           retention-days: 14
 
@@ -101,22 +101,22 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs ezBPM-1.0.3.apk
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging ezBPM-1.0.3.apk > "$RUNNER_TEMP/package-info.txt"
-          head -n 1 "$RUNNER_TEMP/package-info.txt" | grep "versionCode='4'" | grep "versionName='1.0.3'"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs ezBPM-1.0.4.apk
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging ezBPM-1.0.4.apk > "$RUNNER_TEMP/package-info.txt"
+          head -n 1 "$RUNNER_TEMP/package-info.txt" | grep "versionCode='5'" | grep "versionName='1.0.4'"
 
-      - name: Publish ezBPM 1.0.3
+      - name: Publish ezBPM 1.0.4
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: "1.0.3"
-          name: "ezBPM 1.0.3"
+          tag_name: "1.0.4"
+          name: "ezBPM 1.0.4"
           target_commitish: "${{ github.sha }}"
           fail_on_unmatched_files: true
           prerelease: false
           make_latest: true
           draft: false
           generate_release_notes: false
-          body: "ezBPM 1.0.3 — UI polish and cache controls. Signed with iqonli-1."
-          files: "ezBPM-1.0.3.apk"
+          body: "ezBPM 1.0.4 — SET sliders, native toolbar, and resilient tap tempo. Signed with iqonli-1."
+          files: "ezBPM-1.0.4.apk"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

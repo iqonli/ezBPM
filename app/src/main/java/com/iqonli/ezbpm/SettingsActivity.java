@@ -38,6 +38,9 @@ public final class SettingsActivity extends Activity {
         try { version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
         catch (android.content.pm.PackageManager.NameNotFoundException impossible) { throw new IllegalStateException(impossible); }
         label(body, "版本 " + version, 14);
+        body.addView(new View(this),new LinearLayout.LayoutParams(1,dp(16)));
+        TextView intro=label(body,"by IQ Online Studio, github.com/iqonli/ezBPM. 本项目使用MIT许可证。",16);
+        intro.setTextColor(0xFF333333);
         preference(body, "Samples音量").setOnClickListener(v -> {
             feedback(v); startActivity(new Intent(this, SampleVolumeActivity.class));
         });

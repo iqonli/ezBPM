@@ -56,6 +56,8 @@ final class EditorChecks {
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
         try {
             test.runOnMainSync(()->{
+                check(a.getActionBar()!=null,"Native ActionBar missing");
+                check(UiIcons.get(a,R.drawable.ic_settings)!=null,"System icon fallback failed");
                 ArrayList<MainActivity.CardItem> cards=(ArrayList<MainActivity.CardItem>)field(a,"cards"); cards.clear();
                 MainActivity.CardItem wait=new MainActivity.CardItem(5001,false);
                 MainActivity.CardItem set=new MainActivity.CardItem(5002,false); set.set=true; set.name="tempo"; set.value="120";
@@ -120,6 +122,38 @@ final class EditorChecks {
                 check("tempo + 10".equals(cards.get(0).value),"Batch replacement did not use latest input");
                 invoke(a,"saveProjectNow");invoke(a,"loadProject");
                 check(cards.get(1).set&&"tempo".equals(cards.get(1).name),"SET did not persist");
+            });
+            test.runOnMainSync(()->invoke(a,"exitMultiSelect"));test.waitForIdleSync();
+            test.runOnMainSync(()->{
+                View toggle=description(a.getWindow().getDecorView(),"SET，点击切换为SLIDE");
+                check(toggle!=null,"SET mode toggle missing");toggle.performClick();
+            });
+            test.waitForIdleSync();
+            test.runOnMainSync(()->{
+                ArrayList<MainActivity.CardItem> cards=(ArrayList<MainActivity.CardItem>)field(a,"cards");
+                MainActivity.CardItem item=cards.get(1);
+                check(item.slide,"SET did not become SLIDE");
+                EditText value=(EditText)description(a.getWindow().getDecorView(),"变量值 value");
+                check(value!=null&&value.requestFocus(),"SLIDE value input missing");value.setText("100 + 20");
+                invoke(a,"clearInput");check("100 + 20".equals(item.value),"Manual expression was collapsed");
+                android.widget.SeekBar bar=findSeek(a.getWindow().getDecorView());
+                check(bar!=null,"SLIDE SeekBar missing");check(bar.getProgress()==120,"Thumb not synchronized to expression");
+                long now=SystemClock.uptimeMillis();float y=bar.getHeight()/2f;
+                MotionEvent down=MotionEvent.obtain(now,now,MotionEvent.ACTION_DOWN,bar.getWidth()*.55f,y,0);
+                MotionEvent move=MotionEvent.obtain(now,now+20,MotionEvent.ACTION_MOVE,bar.getWidth()*.75f,y,0);
+                MotionEvent up=MotionEvent.obtain(now,now+40,MotionEvent.ACTION_UP,bar.getWidth()*.75f,y,0);
+                bar.dispatchTouchEvent(down);bar.dispatchTouchEvent(move);bar.dispatchTouchEvent(up);
+                down.recycle();move.recycle();up.recycle();
+                check(!"100 + 20".equals(item.value),"Dragging did not replace expression");
+                check(Double.isFinite(Double.parseDouble(item.value)),"Dragged value is not a plain number");
+                try {
+                    Method undo=MainActivity.class.getDeclaredMethod("restoreHistory",boolean.class);undo.setAccessible(true);undo.invoke(a,false);
+                } catch(ReflectiveOperationException e){throw new IllegalStateException(e);}
+                check("100 + 20".equals(cards.get(1).value),"One undo did not restore pre-gesture expression");
+                MainActivity.CardItem copy=MainActivity.CardItem.restore(cards.get(1).save());
+                check(copy.slide&&"200".equals(copy.max),"SLIDE Bundle fields lost");
+                invoke(a,"saveProjectNow");invoke(a,"loadProject");
+                check(cards.get(1).slide&&"100 + 20".equals(cards.get(1).value),"SLIDE project restore lost expression");
                 AppMessages.error(a,"表达式不能除以零。");
             });
             node("错误",false);node("表达式不能除以零。",false);click("确定");
@@ -127,6 +161,13 @@ final class EditorChecks {
             test.runOnMainSync(()->{AppMessages.dismiss(a);a.finish();});test.waitForIdleSync();
             if(backup==null)ProjectStore.clear(test.getTargetContext());else ProjectStore.save(test.getTargetContext(),backup);
         }
+    }
+    private android.widget.SeekBar findSeek(View view) {
+        if(view instanceof android.widget.SeekBar)return (android.widget.SeekBar)view;
+        if(view instanceof ViewGroup)for(int i=0;i<((ViewGroup)view).getChildCount();i++) {
+            android.widget.SeekBar found=findSeek(((ViewGroup)view).getChildAt(i));if(found!=null)return found;
+        }
+        return null;
     }
     private void collectInputs(AccessibilityNodeInfo n, ArrayList<AccessibilityNodeInfo> inputs) {
         if(n==null)return;

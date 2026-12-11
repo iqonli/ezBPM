@@ -2,3 +2,8 @@ Material Icons by Google, licensed under Apache License 2.0.
 Source: https://github.com/google/material-design-icons
 Original Material Icons (MD2), filled 24px paths converted from SVG to Android VectorDrawable.
 Icons: add, content_copy, delete, drag_handle, pause, play_arrow, swap_horiz, expand_more.
+
+SLIDE mode glyph: Google Material Icons (classic/MD2), action/commit, filled 24px.
+Source: https://github.com/google/material-design-icons/blob/master/src/action/commit/materialicons/24px.svg
+Apache-2.0. Original SVG path is preserved in app/src/main/res/drawable/ic_slide.xml.
+The horizontal rail and circular mark are used as the SLIDE mode indicator.

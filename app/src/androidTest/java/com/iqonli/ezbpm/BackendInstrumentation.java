@@ -330,7 +330,7 @@ public final class BackendInstrumentation extends Instrumentation {
             verifyDefaultsMemoryAuditionAndReset();
             restoredSamplesCannotRestartPausedPlayback();
             new EditorChecks(this).run();
-            result.putString("stream","BACKEND_NATIVE_OK: original WAV/Ogg sample extraction, stereo decode/mix/preview, PCM cache, AudioTrack loop and one-shot preview, TAP, 16-point Normal/Swing, default loop, independent persistent card memories, long-press sample reset, PCM meter, card progress and sample-restore/pause race; blur commits, SET persistence, selection toggle/whole-card taps, batch selection retention and error dialogs\n");
+            result.putString("stream","BACKEND_NATIVE_OK: original WAV/Ogg sample extraction, stereo decode/mix/preview, PCM cache, AudioTrack loop and one-shot preview, TAP, 16-point Normal/Swing, default loop, independent persistent card memories, long-press sample reset, PCM meter, card progress and sample-restore/pause race; blur commits, SET persistence, selection toggle/whole-card taps, batch selection retention, native ActionBar, SLIDE expression/gesture undo/restore and error dialogs\n");
             finish(Activity.RESULT_OK,result);
         }catch(Throwable failure){
             StringWriter trace=new StringWriter();failure.printStackTrace(new PrintWriter(trace));result.putString("stream",trace.toString());finish(Activity.RESULT_CANCELED,result);

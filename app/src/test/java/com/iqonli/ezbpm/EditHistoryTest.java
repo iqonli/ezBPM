@@ -59,4 +59,14 @@ public class EditHistoryTest {
         assertEquals("tempo",restored.name); assertEquals("100 + 20",restored.value);
         assertFalse(before.sameContent(LoopSnapshot.Card.capture(set)));
     }
+    @Test public void slideSnapshotRetainsExpressionsAndOptionalControls() {
+        MainActivity.CardItem item=new MainActivity.CardItem(30,false);
+        item.set=true;item.slide=true;item.name="tempo";item.value="base + 20";
+        item.min="0";item.max="base * 2";item.step="0.5";
+        LoopSnapshot.Card saved=LoopSnapshot.Card.capture(item);
+        item.value="130";item.slide=false;item.max="100";
+        MainActivity.CardItem restored=saved.restore();
+        assertTrue(restored.set);assertTrue(restored.slide);
+        assertEquals("base + 20",restored.value);assertEquals("base * 2",restored.max);assertEquals("0.5",restored.step);
+    }
 }

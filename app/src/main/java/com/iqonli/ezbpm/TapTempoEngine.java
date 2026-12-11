@@ -21,6 +21,7 @@ public final class TapTempoEngine {
     private final ArrayDeque<Double> normalIntervals = new ArrayDeque<>();
     private final ArrayDeque<Double> swingBeatLengths = new ArrayDeque<>();
     private Double pendingSwingInterval;
+    private Double suspectNormal, suspectSwing;
 
     public synchronized Result tap(long timestampMs) {
         if (timestampMs == lastTapMs && lastTapMs != Long.MIN_VALUE) return result(false);
@@ -81,16 +82,7 @@ public final class TapTempoEngine {
 
 
     private boolean addNormalInterval(double interval) {
-        boolean changed = !normalIntervals.isEmpty()
-                && deviates(interval, median(normalIntervals), TEMPO_CHANGE_RATIO);
-        if (changed) normalIntervals.clear();
-        normalIntervals.addLast(interval);
-        while (normalIntervals.size() > MAX_TEMPO_POINTS) normalIntervals.removeFirst();
-
-        bpm = normalIntervals.size() >= 2
-                ? 60000.0 / average(normalIntervals)
-                : Double.NaN;
-        return changed;
+        return addPoint(normalIntervals, interval, false);
     }
 
     private boolean addSwingInterval(double interval) {
@@ -98,25 +90,58 @@ public final class TapTempoEngine {
             pendingSwingInterval = interval;
             return false;
         }
-
         double beatLength = pendingSwingInterval + interval;
         pendingSwingInterval = null;
-        boolean changed = !swingBeatLengths.isEmpty()
-                && deviates(beatLength, median(swingBeatLengths), TEMPO_CHANGE_RATIO);
-        if (changed) swingBeatLengths.clear();
-        swingBeatLengths.addLast(beatLength);
-        while (swingBeatLengths.size() > MAX_TEMPO_POINTS) swingBeatLengths.removeFirst();
+        return addPoint(swingBeatLengths, beatLength, true);
+    }
 
-        bpm = swingBeatLengths.size() >= 2
-                ? 60000.0 / average(swingBeatLengths)
-                : Double.NaN;
+    /** Keep one suspect point outside the window until the next complete point resolves it. */
+    private boolean addPoint(ArrayDeque<Double> points, double next, boolean swing) {
+        Double suspect = swing ? suspectSwing : suspectNormal;
+        boolean changed = false;
+        if (points.isEmpty()) {
+            append(points, next);
+        } else {
+            double baseline = median(points);
+            boolean outside = deviates(next, baseline, TEMPO_CHANGE_RATIO);
+            if (suspect == null) {
+                if (outside) suspect = next;
+                else append(points, next);
+            } else if (!outside) {
+                // The suspect was isolated: interpolate only from its two normal neighbours.
+                append(points, (points.getLast() + next) / 2.0);
+                append(points, next);
+                suspect = null;
+            } else if ((suspect - baseline) * (next - baseline) < 0
+                    && !deviates((suspect + next) / 2.0, baseline, TEMPO_CHANGE_RATIO)) {
+                // A late/early middle tap changed two intervals but not their combined duration.
+                double repaired = (suspect + next) / 2.0;
+                append(points, repaired); append(points, repaired);
+                suspect = null;
+            } else if ((suspect - baseline) * (next - baseline) > 0
+                    && Math.abs(next - suspect) / Math.min(next, suspect) <= TEMPO_CHANGE_RATIO) {
+                points.clear(); append(points, suspect); append(points, next);
+                suspect = null; changed = true;
+            } else {
+                // Inconsistent outliers: keep the old estimate and observe the newest candidate.
+                suspect = next;
+            }
+        }
+        if (swing) suspectSwing = suspect; else suspectNormal = suspect;
+        if (points.size() >= 2) bpm = 60000.0 / average(points);
+        else bpm = Double.NaN;
         return changed;
+    }
+
+    private static void append(ArrayDeque<Double> points, double value) {
+        points.addLast(value);
+        while (points.size() > MAX_TEMPO_POINTS) points.removeFirst();
     }
 
     private void clearMeasurements() {
         normalIntervals.clear();
         swingBeatLengths.clear();
-        pendingSwingInterval = null;
+        pendingSwingInterval = null; suspectNormal = null; suspectSwing = null;
         bpm = Double.NaN;
     }
 

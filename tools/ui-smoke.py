@@ -100,22 +100,26 @@ time.sleep(2)
 assert find_text("TAP") is not None
 screenshot("01-tap")
 
-# Display scaling compounds on the visible value only; the next TAP restores raw 1x.
-tap_desc("点击测速区域", 0.0)
-time.sleep(0.5)
-tap_desc("点击测速区域", 0.0)
-time.sleep(0.5)
-tap_desc("点击测速区域", 0.0)
-wait_text("120.00")
+# Inject taps without UI-dump delays between them; check ratios instead of a wall-clock-exact 120.
+tap_surface=find_desc("点击测速区域")
+x,y=bounds(tap_surface)
+adb("shell", f"input tap {x} {y}\nsleep 0.5\ninput tap {x} {y}\nsleep 0.5\ninput tap {x} {y}")
+def read_bpm():
+    readings=[float(n.get("text")) for n in nodes() if re.fullmatch(r"\d+\.\d{2}",n.get("text", ""))]
+    if len(readings)!=1:
+        raise AssertionError(f"Expected one BPM reading, got {readings}")
+    return readings[0]
+base=read_bpm()
+if not 90<=base<=130:
+    raise AssertionError(f"Unexpected measured tempo: {base}")
 tap_text("× 2")
-wait_text("240.00")
+assert abs(read_bpm()-base*2)<.03
 tap_text("× 2")
-wait_text("480.00")
+assert abs(read_bpm()-base*4)<.05
 tap_text("× 0.5")
-wait_text("240.00")
-time.sleep(0.5)
+assert abs(read_bpm()-base*2)<.03
 tap_desc("点击测速区域")
-wait_text("120.00")
+assert abs(read_bpm()-base)<.03
 tap_text("Reset")
 wait_text("TAP")
 tap_text("Normal")
@@ -124,7 +128,7 @@ tap_text("Swing")
 wait_text("Normal")
 
 # First install creates exactly PLAY 1/AWAIT and WAIT 120 BPM 1/1.
-tap_text("鼓机")
+tap_text("Loop")
 wait_text("= 500.00 ms")
 tap_desc("编辑Loop")
 wait_text("编辑Loop")
@@ -152,9 +156,8 @@ screenshot("03-drum")
 # Select a long one-shot sample and tap the already-located transport immediately.
 transport = find_text("Play loop")
 tx, ty = bounds(transport)
-tap_desc("PLAY Sample 5", 0.0)  # Open hat is long enough for the UI automation round trip.
-tap_desc("PLAY Sample 5", 0.0)  # A second click must create an overlapping audition.
-adb("shell", "input", "tap", str(tx), str(ty))  # Stop both auditions without starting a loop
+sx,sy=bounds(find_desc("PLAY Sample 5"))
+adb("shell", f"input tap {sx} {sy}\ninput tap {sx} {sy}\ninput tap {tx} {ty}")
 time.sleep(.25)
 wait_text("Play loop")
 tap_text("Play loop")
@@ -213,13 +216,13 @@ wait_text("添加")
 tap_last_text("WAIT")
 time.sleep(1)
 # Scroll to a stable anchor; otherwise viewport visibility changes can fake a persistence failure.
-tap_text("点击测速")
-tap_text("鼓机")
+tap_text("Tap Tempo")
+tap_text("Loop")
 before = [node.get("content-desc") for node in nodes() if "，卡片 " in node.get("content-desc", "")]
 adb("shell", "am", "force-stop", "com.iqonli.ezbpm")
 adb("shell", "am", "start", "-W", "-n", "com.iqonli.ezbpm/.MainActivity")
 time.sleep(2)
-tap_text("鼓机")
+tap_text("Loop")
 time.sleep(0.5)
 after = [node.get("content-desc") for node in nodes() if "，卡片 " in node.get("content-desc", "")]
 if after != before:

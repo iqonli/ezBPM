@@ -76,9 +76,10 @@ public class TapTempoEngineTest {
         assertEquals(120.0, engine.tap(1500).bpm, 0.001);
 
         TapTempoEngine.Result reset = engine.tap(1850);
-        assertTrue(reset.tempoReset);
-        assertFalse(reset.isStable());
+        assertFalse(reset.tempoReset);
+        assertEquals(120,reset.bpm,.001);
         TapTempoEngine.Result stable = engine.tap(2200);
+        assertTrue(stable.tempoReset);
         assertTrue(stable.isStable());
         assertEquals(60000.0 / 350.0, stable.bpm, 0.001);
         assertEquals(60000.0 / 350.0, engine.tap(2550).bpm, 0.001);
@@ -161,10 +162,11 @@ public class TapTempoEngineTest {
         engine.tap(1500); // complete the previous 500 ms pair
         engine.tap(2025); // 525 ms subdivision
         TapTempoEngine.Result reset = engine.tap(2200); // 175 ms; new pair is 700 ms
-        assertTrue(reset.tempoReset);
-        assertFalse(reset.isStable());
+        assertFalse(reset.tempoReset);
+        assertEquals(120,reset.bpm,.001);
         engine.tap(2725);
         TapTempoEngine.Result stable = engine.tap(2900);
+        assertTrue(stable.tempoReset);
         assertTrue(stable.isStable());
         assertEquals(60000.0 / 700.0, stable.bpm, 0.001);
     }
@@ -177,6 +179,47 @@ public class TapTempoEngineTest {
     @Test public void duplicateTimestampDoesNotEraseStableEstimate() {
         TapTempoEngine e=new TapTempoEngine();e.tap(0);e.tap(500);e.tap(1000);
         assertEquals(120,e.tap(1000).bpm,.001);
+    }
+    private TapTempoEngine warmNormal() {
+        TapTempoEngine e=new TapTempoEngine();e.tap(0);e.tap(500);e.tap(1000);e.tap(1500);return e;
+    }
+    @Test public void isolatedOutlierIsInterpolatedWithoutChangingRealTimestamps() {
+        TapTempoEngine e=warmNormal();
+        assertEquals(120,e.tap(2200).bpm,.001); // 700: hold
+        TapTempoEngine.Result recovered=e.tap(2700); // 500: replace 700 with (500+500)/2
+        assertFalse(recovered.tempoReset);assertEquals(120,recovered.bpm,.001);
+        assertEquals(5,recovered.intervalCount);assertEquals(6,recovered.acceptedTaps);
+        assertEquals(2700,e.getLastTapTimestampMs());
+        assertEquals(120,e.tap(3200).bpm,.001);
+    }
+    @Test public void delayedMiddleTapRepairsBothIntervalsWithoutReset() {
+        TapTempoEngine e=warmNormal();e.tap(2200); // 700
+        TapTempoEngine.Result r=e.tap(2500); // 300; pair average 500
+        assertFalse(r.tempoReset);assertEquals(120,r.bpm,.001);assertEquals(5,r.intervalCount);
+    }
+    @Test public void changeUsesMeanOfLastTwoIntervalsNotOldHistory() {
+        TapTempoEngine e=warmNormal();e.tap(1850); //350
+        TapTempoEngine.Result r=e.tap(2210); //360
+        assertTrue(r.tempoReset);assertEquals(60000.0/355,r.bpm,.001);assertEquals(2,r.intervalCount);
+    }
+    @Test public void inconsistentOutliersWaitForAConsistentPair() {
+        TapTempoEngine e=warmNormal();
+        assertFalse(e.tap(2200).tempoReset); //700
+        assertFalse(e.tap(3200).tempoReset); //1000, does not match 700
+        assertEquals(120,e.getBpm(),.001);
+        TapTempoEngine.Result r=e.tap(4200); //1000 matches newest candidate
+        assertTrue(r.tempoReset);assertEquals(60,r.bpm,.001);
+    }
+    @Test public void exactTwentyPercentDoesNotStartReset() {
+        TapTempoEngine e=warmNormal();
+        assertFalse(e.tap(2100).tempoReset); //600 exactly +20%
+        assertEquals(60000.0/525,e.getBpm(),.001);
+    }
+    @Test public void swingOutlierCorrectionUsesCompleteBeatLengths() {
+        TapTempoEngine e=new TapTempoEngine();e.setMode(TapTempoEngine.Mode.SWING);
+        long t=0;e.tap(t);
+        for(int ms:new int[]{375,125,375,125,525,175,375,125}) {t+=ms;e.tap(t);}
+        assertEquals(120,e.getBpm(),.001); // beat lengths 500,500,700,500 -> all 500
     }
 }
 

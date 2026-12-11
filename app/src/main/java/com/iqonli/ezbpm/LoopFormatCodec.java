@@ -18,16 +18,20 @@ public final class LoopFormatCodec {
         public final boolean play, block, vibration;
         public final boolean set;
         public final String name;
+        public final String min, max, step;
+        public boolean hasRange() { return min != null; }
         public final int sample;
         public final List<Integer> samples;
         public final String value, unit, numerator, denominator;
         private Command(boolean play, boolean block, List<Integer> samples, boolean vibration,
                         String value, String unit, String numerator, String denominator) {
-            this(play, block, samples, vibration, value, unit, numerator, denominator, false, "");
+            this(play, block, samples, vibration, value, unit, numerator, denominator, false, "", null, null, null);
         }
         private Command(boolean play, boolean block, List<Integer> samples, boolean vibration,
-                        String value, String unit, String numerator, String denominator, boolean set, String name) {
+                        String value, String unit, String numerator, String denominator, boolean set, String name,
+                        String min, String max, String step) {
             this.play=play; this.block=block; this.set=set; this.name=name;
+            this.min=min; this.max=max; this.step=step;
             ArrayList<Integer> ordered=new ArrayList<>(samples==null?Collections.emptyList():samples);
             Collections.sort(ordered); this.samples=Collections.unmodifiableList(ordered);
             this.sample=ordered.isEmpty()?1:ordered.get(0); this.vibration=vibration;
@@ -40,7 +44,12 @@ public final class LoopFormatCodec {
             return new Command(true,"block".equalsIgnoreCase(mode),samples,vibration,null,null,null,null);
         }
         public static Command set(String name, String value) {
-            return new Command(false,false,Collections.emptyList(),false,value,null,null,null,true,name);
+            return set(name,value,null,null,null);
+        }
+        public static Command set(String name, String value, String min, String max, String step) {
+            if ((min != null || max != null || step != null) && (min == null || max == null || step == null))
+                throw new IllegalArgumentException("min、max、step 必须同时提供");
+            return new Command(false,false,Collections.emptyList(),false,value,null,null,null,true,name,min,max,step);
         }
         public static Command waitFor(String value,String unit,String numerator,String denominator) {
             return new Command(false,false,Collections.emptyList(),false,value,unit.toLowerCase(Locale.ROOT),numerator,denominator);
@@ -81,7 +90,11 @@ public final class LoopFormatCodec {
             if(c.set){
                 out.append("    \"type\": \"set\",\n")
                     .append("    \"name\": ").append(quote(c.name)).append(",\n")
-                    .append("    \"value\": ").append(jsonNumber(c.value)).append('\n');
+                    .append("    \"value\": ").append(jsonNumber(c.value));
+                if (c.hasRange()) out.append(",\n    \"min\": ").append(jsonNumber(c.min))
+                    .append(",\n    \"max\": ").append(jsonNumber(c.max))
+                    .append(",\n    \"step\": ").append(jsonNumber(c.step));
+                out.append('\n');
             }else if(c.play){
                 out.append("    \"type\": \"play\",\n")
                     .append("    \"mode\": ").append(quote(c.block?"block":"await")).append(",\n")
@@ -107,6 +120,8 @@ public final class LoopFormatCodec {
             if(out.length()>0)out.append('\n');
             if(c.set){
                 out.append("set,").append(c.name).append(',').append(displayNumber(c.value));
+                if (c.hasRange()) out.append(',').append(displayNumber(c.min)).append(',')
+                    .append(displayNumber(c.max)).append(',').append(displayNumber(c.step));
             }else if(c.play){
                 out.append("play,").append(c.block?"block":"await").append(',');
                 for(int i=0;i<c.samples.size();i++){if(i>0)out.append('+');out.append(c.samples.get(i));}
@@ -141,8 +156,12 @@ public final class LoopFormatCodec {
                 boolean vibration=f.containsKey("vibration") && optionalBoolean(f.get("vibration"),i,"vibration");
                 commands.add(Command.play(mode,samples,vibration));
             }else if("set".equals(type)){
-                exactFields(f,set("type","name","value"),i);
-                commands.add(Command.set(string(f.get("name"),i,"name"), numeric(f.get("value"),i,"value")));
+                boolean range = f.containsKey("min") || f.containsKey("max") || f.containsKey("step");
+                exactFields(f,range ? set("type","name","value","min","max","step") : set("type","name","value"),i);
+                commands.add(Command.set(string(f.get("name"),i,"name"), numeric(f.get("value"),i,"value"),
+                        range ? numeric(f.get("min"),i,"min") : null,
+                        range ? numeric(f.get("max"),i,"max") : null,
+                        range ? numeric(f.get("step"),i,"step") : null));
             }else if("wait".equals(type)){
                 exactFields(f,set("type","value","unit","numerator","denominator"),i);
                 String unit=string(f.get("unit"),i,"unit").toLowerCase(Locale.ROOT);
@@ -191,8 +210,9 @@ public final class LoopFormatCodec {
                 if (!encoded.isEmpty()) for(String n:numbers){if(n.trim().isEmpty())throw lineError(i,"sample number cannot be empty");samples.add(integer(n.trim(),i,"sample"));}
                 validateSamples(samples,i);commands.add(Command.play(mode,samples,vibration));
             }else if("set".equals(type)){
-                if(parts.length!=3)throw lineError(i,"SET requires type, name and value");
-                commands.add(Command.set(parts[1],parts[2]));
+                if(parts.length!=3 && parts.length!=6)throw lineError(i,"SET requires type,name,value or type,name,value,min,max,step");
+                commands.add(Command.set(parts[1],parts[2],parts.length==6?parts[3]:null,
+                        parts.length==6?parts[4]:null,parts.length==6?parts[5]:null));
             }else if("wait".equals(type)){
                 if(parts.length!=5)throw lineError(i,"WAIT requires type, value, unit, numerator and denominator");
                 String unit=parts[2].toLowerCase(Locale.ROOT);

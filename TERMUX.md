@@ -42,17 +42,17 @@ git pull --ff-only
 
 ## 解压、复制和提交
 
-把本次 ZIP 下载为 ezBPM-source-update.zip，然后执行：
+把本次 ZIP 下载为 ezBPM-1.0.4-source.zip，然后执行：
 
 ```bash
-unzip -o ~/storage/downloads/ezBPM-source-update.zip -d ~/ezbpm-update
-cp -R ~/ezbpm-update/ezBPM-main/. ~/ezBPM/
+unzip -o ~/storage/downloads/ezBPM-1.0.4-source.zip -d ~/ezbpm-update-104
+cp -R ~/ezbpm-update-104/ezBPM-main/. ~/ezBPM/
 cd ~/ezBPM
 git status --short
 git diff --stat
 git add .
 git diff --cached --stat
-git commit -m "Add global SET expressions and refine card editing"
+git commit -m "Release 1.0.4: sliders, native toolbar and tempo recovery"
 git push origin main
 ```
 

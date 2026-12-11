@@ -29,6 +29,10 @@ import android.provider.OpenableColumns;
 import android.text.InputType;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.Menu;
+import android.view.MenuItem;
+import android.widget.SeekBar;
+import android.widget.ImageView;
 import android.view.Choreographer;
 import android.view.Display;
 import android.view.HapticFeedbackConstants;
@@ -89,7 +93,9 @@ public class MainActivity extends Activity {
     private boolean drumPage, swing, locked, playing;
     private EditHistory<LoopSnapshot> history;
     private boolean restoringHistory;
-    private ImageButton undoButton, redoButton, selectionBack;
+    private MenuItem undoMenu, redoMenu, editorMenu;
+    private static final int MENU_UNDO=10001, MENU_REDO=10002, MENU_EDITOR=10003, MENU_SETTINGS=10004;
+    private long sliderEditingId = -1;
     private final android.content.SharedPreferences.OnSharedPreferenceChangeListener volumeListener = this::onVolumesChanged;
     private int importing = -1, taps;
     private Double stableBpm;
@@ -104,7 +110,7 @@ public class MainActivity extends Activity {
     private CardAdapter adapter;
     private Button renderButton, playButton;
     private Button[] sampleButtons = new Button[8];
-    private ImageButton addButton, loopEditorButton;
+    private ImageButton addButton;
     private LinearLayout multiActionStack;
     private ImageButton[] multiActionButtons;
     private boolean multiSelectMode;
@@ -153,7 +159,8 @@ public class MainActivity extends Activity {
 
     static class CardItem {
         long id;
-        boolean play, block, vibration, set;
+        boolean play, block, vibration, set, slide;
+        String min = "0", max = "200", step = "1";
         String name = "";
         ArrayList<Integer> samples = new ArrayList<>(Collections.singletonList(0));
         String unit = "BPM", value = "120", numerator = "1", denominator = "1";
@@ -162,6 +169,7 @@ public class MainActivity extends Activity {
             Bundle b = new Bundle();
             b.putLong("id", id); b.putBoolean("play", play);
             b.putBoolean("set", set); b.putString("name", name);
+            b.putBoolean("slide", slide); b.putString("min",min); b.putString("max",max); b.putString("step",step);
             b.putIntegerArrayList("sampleIndices", new ArrayList<>(samples));
             b.putBoolean("block", block); b.putBoolean("vibration", vibration);
             b.putString("unit", unit); b.putString("value", value);
@@ -170,6 +178,7 @@ public class MainActivity extends Activity {
         static CardItem restore(Bundle b) {
             CardItem c = new CardItem(b.getLong("id"), b.getBoolean("play"));
             c.set = b.getBoolean("set", false); c.name = b.getString("name", "");
+            c.slide = b.getBoolean("slide",false); c.min=b.getString("min","0"); c.max=b.getString("max","200"); c.step=b.getString("step","1");
             ArrayList<Integer> saved = b.getIntegerArrayList("sampleIndices");
             if (saved != null) c.samples = new ArrayList<>(saved);
             else c.samples = new ArrayList<>(Collections.singletonList(b.getInt("sample", 0)));
@@ -266,7 +275,7 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onSaveInstanceState(Bundle out) {
-        clearInput(); commitHistory();
+        finishSliderGesture(); clearInput(); commitHistory();
         super.onSaveInstanceState(out);
         out.putBoolean("drum", drumPage); out.putBoolean("swing", swing); out.putBoolean("locked", locked);
         out.putBoolean("playing", playing); out.putInt("taps", taps); out.putLong("nextId", nextId);
@@ -309,35 +318,7 @@ public class MainActivity extends Activity {
 
     private void buildScreen() {
         root = column(); root.setBackgroundColor(BG); root.setFocusableInTouchMode(true);
-        int barHeight = compact() ? 48 : 56;
-        LinearLayout bar = row(); bar.setPadding(dp(16), 0, dp(12), 0); bar.setBackgroundColor(0xFFFAFAFA);
-        selectionBack = headerButton(R.drawable.ic_back, "取消多选", v -> exitMultiSelect());
-        selectionBack.setVisibility(View.GONE); bar.addView(selectionBack, lp(48, 48));
-        TextView title = label("ezBPM", 20, 0xDE000000);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        bar.addView(title, lp(0, barHeight, 1));
-        undoButton = headerButton(R.drawable.ic_undo, "撤销", v -> restoreHistory(false));
-        redoButton = headerButton(R.drawable.ic_redo, "重做", v -> restoreHistory(true));
-        bar.addView(undoButton, lp(48, 48)); bar.addView(redoButton, lp(48, 48));
-        loopEditorButton = new ImageButton(this);
-        loopEditorButton.setImageResource(R.drawable.ic_edit);
-        loopEditorButton.setPadding(dp(12), dp(12), dp(12), dp(12));
-        loopEditorButton.setImageTintList(ColorStateList.valueOf(BLUE));
-        loopEditorButton.setBackgroundResource(selectableBorderless());
-        loopEditorButton.setContentDescription("编辑Loop");
-        installHaptics(loopEditorButton, HAPTIC_ACTION);
-        loopEditorButton.setOnClickListener(v -> showLoopEditor());
-        bar.addView(loopEditorButton, lp(48, 48));
-        ImageButton settings = new ImageButton(this);
-        settings.setImageResource(R.drawable.ic_settings);
-        settings.setPadding(dp(12), dp(12), dp(12), dp(12));
-        settings.setImageTintList(ColorStateList.valueOf(BLUE));
-        settings.setBackgroundResource(selectableBorderless());
-        settings.setContentDescription("设置");
-        installHaptics(settings, HAPTIC_ACTION);
-        settings.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
-        bar.addView(settings, lp(48, 48));
-        root.addView(bar, lp(-1, barHeight));
+        setTitle("ezBPM");
         LinearLayout tabBar = row(); tabBar.setBackgroundColor(WHITE); tabBar.setElevation(dp(2));
         for (int i = 0; i < 2; i++) {
             final int index = i;
@@ -357,7 +338,7 @@ public class MainActivity extends Activity {
 
     private void renderPage() {
         pageHost.removeAllViews(); tapValue = null; beatMarks = null;
-        if (loopEditorButton != null) loopEditorButton.setVisibility(drumPage ? View.VISIBLE : View.GONE);
+        invalidateOptionsMenu();
         updateHistoryButtons();
         for (int i = 0; i < 2; i++) {
             boolean active = drumPage == (i == 1);
@@ -526,7 +507,7 @@ public class MainActivity extends Activity {
         for (int i = 0; i < multiActionButtons.length; i++) {
             final int action = i;
             ImageButton button = new ImageButton(this);
-            button.setImageResource(icons[i]);
+            image(button, icons[i]);
             button.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
             button.setPadding(dp(16), dp(16), dp(16), dp(16));
             button.setStateListAnimator(null); button.setTranslationZ(0);
@@ -817,10 +798,16 @@ public class MainActivity extends Activity {
     }
 
     private void updateFab() {
-        if (selectionBack != null) selectionBack.setVisibility(multiSelectMode ? View.VISIBLE : View.GONE);
+        if (getActionBar() != null) {
+            getActionBar().setDisplayHomeAsUpEnabled(multiSelectMode);
+            if (multiSelectMode) {
+                getActionBar().setHomeAsUpIndicator(icon(R.drawable.ic_back,BLUE));
+                getActionBar().setHomeActionContentDescription("取消多选");
+            }
+        }
         updateHistoryButtons();
         if (addButton == null) return;
-        addButton.setImageResource(R.drawable.ic_add);
+        image(addButton, R.drawable.ic_add);
         addButton.setBackground(new RippleDrawable(ColorStateList.valueOf(0x55FFFFFF), shape(ACCENT, 28), null));
         addButton.setContentDescription("在底部添加卡片");
         addButton.setEnabled(editable());
@@ -828,7 +815,7 @@ public class MainActivity extends Activity {
         if (multiActionStack != null) {
             multiActionStack.setVisibility(multiSelectMode ? View.VISIBLE : View.GONE);
             boolean allSelected = !cards.isEmpty() && cards.stream().allMatch(c -> selectedCardIds.contains(c.id));
-            multiActionButtons[3].setImageResource(allSelected ? R.drawable.ic_deselect_all : R.drawable.ic_select_all);
+            image(multiActionButtons[3], allSelected ? R.drawable.ic_deselect_all : R.drawable.ic_select_all);
             multiActionButtons[3].setContentDescription(allSelected ? "取消全选" : "全选");
             for (ImageButton button : multiActionButtons) {
                 button.setEnabled(editable() && (!selectedCardIds.isEmpty() || button == multiActionButtons[3]));
@@ -891,14 +878,10 @@ public class MainActivity extends Activity {
             playIcon(playButton);
         }
         if (renderButton != null) renderButton.setEnabled(!playing);
-        if (loopEditorButton != null) {
-            boolean canEdit = editable();
-            loopEditorButton.setEnabled(canEdit);
-            loopEditorButton.setAlpha(canEdit ? 1f : .38f);
-        }
+        if (editorMenu != null) editorMenu.setEnabled(editable());
         updateSampleButtonInteraction();
         updateFab();
-        if (adapter != null && !(getCurrentFocus() instanceof EditText)) adapter.notifyDataSetChanged();
+        if (adapter != null && sliderEditingId<0 && !(getCurrentFocus() instanceof EditText)) adapter.notifyDataSetChanged();
         syncVisualUpdates();
     }
 
@@ -918,6 +901,7 @@ public class MainActivity extends Activity {
         CardAdapter() { setHasStableIds(true); }
         @Override public long getItemId(int p) { return cards.get(p).id; }
         @Override public void onViewRecycled(CardHolder holder) {
+            if (holder.getItemId()==sliderEditingId) finishSliderGesture();
             if (holder.pendingHandlePress != null) mainHandler.removeCallbacks(holder.pendingHandlePress);
             holder.pendingHandlePress = null;
             holder.drag.setPressed(false);
@@ -945,7 +929,7 @@ public class MainActivity extends Activity {
             wp.setMargins(dp(48), 0, dp(8), dp(3)); card.addView(watermark, wp);
 
             ImageButton drag = new ImageButton(MainActivity.this);
-            drag.setImageResource(R.drawable.ic_drag); drag.setImageTintList(ColorStateList.valueOf(0xFFBBBBBB));
+            image(drag, R.drawable.ic_drag); drag.setImageTintList(ColorStateList.valueOf(0xFFBBBBBB));
             ClipDrawable progressFill = new ClipDrawable(shape(GREEN, 0), Gravity.TOP, ClipDrawable.VERTICAL);
             LayerDrawable handleLayers = new LayerDrawable(new Drawable[]{new ColorDrawable(Color.TRANSPARENT), progressFill});
             drag.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22000000), handleLayers, shape(WHITE, 0)));
@@ -980,13 +964,13 @@ public class MainActivity extends Activity {
             h.drag.setOnLongClickListener(null);
             if (multiSelectMode) {
                 boolean selected = selectedCardIds.contains(item.id);
-                h.drag.setImageResource(selected ? R.drawable.ic_check_box : R.drawable.ic_check_box_outline_blank);
+                image(h.drag, selected ? R.drawable.ic_check_box : R.drawable.ic_check_box_outline_blank);
                 h.drag.setImageTintList(ColorStateList.valueOf(selected ? BLUE : MUTED));
                 h.drag.setOnTouchListener(null);
                 h.drag.setOnClickListener(v -> { performHaptic(v, HAPTIC_TOGGLE); toggleCardSelection(item.id); });
                 installHaptics(h.drag, HAPTIC_TOGGLE);
             } else {
-                h.drag.setImageResource(R.drawable.ic_drag);
+                image(h.drag, R.drawable.ic_drag);
                 h.drag.setImageTintList(ColorStateList.valueOf(0xFFBBBBBB));
                 h.drag.setOnClickListener(null);
                 h.drag.setOnTouchListener(null);
@@ -998,6 +982,7 @@ public class MainActivity extends Activity {
             float progress = position == null || !playing ? 0f : position.loop.cardProgress(item.id, position.frame);
             h.progressFill.setLevel(Math.round(progress * 10000f));
             enableTree(h.card, editable() && !multiSelectMode);
+            if(item.set && h.content.getTag() instanceof SetControls)setResult(item,(SetControls)h.content.getTag());
             h.card.setEnabled(editable());
             h.card.setClickable(multiSelectMode);
             h.card.setLongClickable(editable());
@@ -1147,7 +1132,7 @@ public class MainActivity extends Activity {
             for(int i=0;i<2;i++){
                 FrameLayout target=new FrameLayout(this);target.setBackgroundColor(i==0?0xFFD32F2F:BLUE);
                 android.widget.ImageView icon=new android.widget.ImageView(this);
-                icon.setImageResource(i==0?R.drawable.ic_delete:R.drawable.ic_copy);icon.setImageTintList(ColorStateList.valueOf(WHITE));
+                image(icon, i==0?R.drawable.ic_delete:R.drawable.ic_copy);icon.setImageTintList(ColorStateList.valueOf(WHITE));
                 icon.setPadding(dp(32),dp(16),dp(32),dp(16));icon.setScaleX(.6f);icon.setScaleY(.6f);
                 target.addView(icon,new FrameLayout.LayoutParams(-1,-1));dropPanel.addView(target,lp(0,-1,1));
             }
@@ -1230,7 +1215,7 @@ public class MainActivity extends Activity {
         syncVisualUpdates();
     }
     @Override protected void onPause(){
-        clearInput();
+        finishSliderGesture(); clearInput();
         feedbackResumed = false;
         Choreographer.getInstance().removeFrameCallback(copyFrameCallback);
         Choreographer.getInstance().removeFrameCallback(visualFrameCallback);
@@ -1344,7 +1329,7 @@ public class MainActivity extends Activity {
         unit.setOnClickListener(v->{if(!editable())return;item.unit=item.unit.equals("BPM")?"ms":"BPM";unit.setText(item.unit);swap(unit);waitResult(item,result);rememberCard(item);onProjectEdited();});
     }
 
-    private String cardType(CardItem item) { return item.set ? "SET" : item.play ? "PLAY" : "WAIT"; }
+    private String cardType(CardItem item) { return item.set ? (item.slide ? "SLIDE" : "SET") : item.play ? "PLAY" : "WAIT"; }
 
     private ArrayList<LoopFormatCodec.Command> commandsFor(List<CardItem> items) {
         ArrayList<LoopFormatCodec.Command> commands = new ArrayList<>();
@@ -1353,9 +1338,20 @@ public class MainActivity extends Activity {
     }
 
     private LoopFormatCodec.Command commandFor(CardItem item) {
-        if (item.set) return LoopFormatCodec.Command.set(item.name, item.value);
+        if (item.set) return LoopFormatCodec.Command.set(item.name, item.value,
+                item.slide ? item.min : null,item.slide ? item.max : null,item.slide ? item.step : null);
         if (item.play) return LoopFormatCodec.Command.play(item.block ? "block" : "await", oneBasedSamples(item.samples), item.vibration);
         return LoopFormatCodec.Command.waitFor(item.value, item.unit, item.numerator, item.denominator);
+    }
+
+    private static final class SetControls {
+        final EditText value;
+        final SeekBar slider;
+        final TextView result;
+        SliderRange range;
+        SetControls(EditText value, SeekBar slider, TextView result) {
+            this.value=value; this.slider=slider; this.result=result;
+        }
     }
 
     private void buildSet(LinearLayout card, CardItem item) {
@@ -1364,23 +1360,101 @@ public class MainActivity extends Activity {
         name.setHint("name"); name.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         EditText value = input(item.value, "变量值 value");
         value.setHint("value"); value.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        line.addView(name, lp(0,48,1));
-        TextView equals = label("=",18,MUTED); equals.setGravity(Gravity.CENTER);
-        line.addView(equals,lp(24,48)); line.addView(value,lp(0,48,1)); card.addView(line);
-        TextView result = label("",13,MUTED); result.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        card.addView(result,lp(-1,-2)); setResult(item,result);
-        watch(name,x->{ item.name=x; onNumericEdited(); });
-        watch(value,x->{ item.value=x; onNumericEdited(); });
-        card.setTag(result);
+        Button mode = textButton(item.slide ? "" : "=");
+        mode.setPadding(dp(4),0,dp(4),0);
+        mode.setCompoundDrawablesRelativeWithIntrinsicBounds(item.slide ? icon(R.drawable.ic_slide,BLUE) : null,
+                null,icon(R.drawable.ic_swap_horiz,MUTED),null);
+        mode.setCompoundDrawablePadding(dp(2));
+        mode.setContentDescription(item.slide ? "SLIDE，点击切换为SET" : "SET，点击切换为SLIDE");
+        mode.setOnClickListener(v -> {
+            if (!editable() || multiSelectMode) return;
+            clearInput(); finishSliderGesture(); item.slide=!item.slide;
+            int index=cards.indexOf(item);
+            if(index>=0)adapter.notifyItemChanged(index);
+            onProjectEdited();
+        });
+        line.addView(name,lp(0,48,1)); line.addView(mode,lp(72,48));
+        line.addView(value,lp(0,48,1)); card.addView(line);
+        SeekBar slider = item.slide ? new SeekBar(this) : null;
+        TextView result=label("",13,MUTED); result.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        if (slider != null) {
+            slider.setContentDescription("变量 " + item.name + " 滑动条");
+            card.addView(slider,lp(-1,48));
+            LinearLayout bottom=row();
+            LinearLayout parameters=row();
+            addSliderParameter(parameters,"MIN",item.min,x->item.min=x);
+            addSliderParameter(parameters,"MAX",item.max,x->item.max=x);
+            addSliderParameter(parameters,"STEP",item.step,x->item.step=x);
+            bottom.addView(parameters,lp(0,-2,3)); bottom.addView(result,lp(0,-2,2));
+            card.addView(bottom,lp(-1,-2));
+        } else card.addView(result,lp(-1,-2));
+        SetControls controls=new SetControls(value,slider,result);
+        card.setTag(controls);
+        watch(name,x->{item.name=x; onNumericEdited();});
+        watch(value,x->{item.value=x; onNumericEdited();});
+        if (slider != null) slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onStartTrackingTouch(SeekBar bar) {
+                beginSliderGesture(item.id); applySliderProgress(item,controls,bar.getProgress());
+            }
+            @Override public void onProgressChanged(SeekBar bar,int progress,boolean fromUser) {
+                if (!fromUser || !editable() || multiSelectMode || controls.range==null) return;
+                boolean discrete = sliderEditingId!=item.id;
+                if(discrete)beginSliderGesture(item.id);
+                applySliderProgress(item,controls,progress);
+                if(discrete)finishSliderGesture();
+            }
+            @Override public void onStopTrackingTouch(SeekBar bar) { finishSliderGesture(); }
+        });
+        setResult(item,controls);
     }
 
-    private void setResult(CardItem item, TextView output) {
+    private void applySliderProgress(CardItem item,SetControls controls,int progress) {
+        if(controls.range==null || !editable() || multiSelectMode)return;
+        String next=controls.range.valueAt(progress);
+        if(!next.equals(item.value)) {
+            item.value=next; controls.value.setText(next);
+            refreshNumericResults(); saveProjectDebounced(); scheduleHotRender();
+        }
+    }
+
+    private void addSliderParameter(LinearLayout parent,String title,String initial,Changed changed) {
+        LinearLayout cell=column();
+        TextView caption=label(title,10,MUTED); caption.setGravity(Gravity.CENTER);
+        cell.addView(caption,lp(-1,16));
+        EditText input=input(initial,title); input.setTextSize(13);
+        cell.addView(input,lp(-1,48)); parent.addView(cell,lp(0,-2,1));
+        watch(input,x->{changed.value(x);onNumericEdited();});
+    }
+
+    private void beginSliderGesture(long id) {
+        if(sliderEditingId==id)return;
+        clearInput(); finishSliderGesture(); commitHistory(); sliderEditingId=id;
+    }
+
+    private void finishSliderGesture() {
+        if(sliderEditingId<0)return;
+        sliderEditingId=-1; commitHistory(); saveProjectDebounced(); scheduleHotRender(); updateHistoryButtons();
+    }
+
+    private void setResult(CardItem item, SetControls controls) {
         try {
-            LoopProgram program = new LoopProgram(commandsFor(cards));
-            output.setText("= " + format(program.variable(item.name)));
-            output.setTextColor(MUTED);
+            LoopProgram program=new LoopProgram(commandsFor(cards));
+            double current=program.variable(item.name);
+            String suffix="";
+            if(controls.slider!=null) {
+                controls.range=program.range(commandFor(item));
+                controls.slider.setMax(controls.range.intervals);
+                controls.slider.setProgress(controls.range.indexOf(current));
+                controls.slider.setEnabled(editable() && !multiSelectMode);
+                if(controls.range.outside(current))suffix="\n当前值超出滑动范围";
+            }
+            controls.result.setText("= " + new BigDecimal(Double.toString(current),java.math.MathContext.DECIMAL64)
+                    .stripTrailingZeros().toPlainString() + suffix);
+            controls.result.setTextColor(MUTED);
         } catch (IllegalArgumentException invalid) {
-            output.setText(invalid.getMessage()); output.setTextColor(0xFFD32F2F);
+            controls.range=null;
+            if(controls.slider!=null)controls.slider.setEnabled(false);
+            controls.result.setText(invalid.getMessage()); controls.result.setTextColor(0xFFD32F2F);
         }
     }
 
@@ -1398,13 +1472,13 @@ public class MainActivity extends Activity {
 
     private void refreshNumericResults() {
         if (list == null) return;
-        for (int i=0; i<list.getChildCount(); i++) {
-            CardHolder holder = (CardHolder) list.getChildViewHolder(list.getChildAt(i));
-            int p = holder.getBindingAdapterPosition();
-            if (p < 0 || p >= cards.size() || !(holder.content.getTag() instanceof TextView)) continue;
-            CardItem item = cards.get(p);
-            if (item.set) setResult(item,(TextView) holder.content.getTag());
-            else if (!item.play) waitResult(item,(TextView) holder.content.getTag());
+        for (int i=0;i<list.getChildCount();i++) {
+            CardHolder holder=(CardHolder)list.getChildViewHolder(list.getChildAt(i));
+            int p=holder.getBindingAdapterPosition();
+            if(p<0 || p>=cards.size())continue;
+            CardItem item=cards.get(p); Object tag=holder.content.getTag();
+            if(item.set && tag instanceof SetControls)setResult(item,(SetControls)tag);
+            else if(!item.play && !item.set && tag instanceof TextView)waitResult(item,(TextView)tag);
         }
     }
     private double number(String s) { try { return Double.parseDouble(s); } catch (Exception e) { return Double.NaN; } }
@@ -1890,6 +1964,7 @@ public class MainActivity extends Activity {
                 }
                 CardItem card = new CardItem(id, item.optBoolean("play", false));
                 card.set = item.optBoolean("set", false); card.name = item.optString("name", "");
+                card.slide=item.optBoolean("slide",false); card.min=item.optString("min","0"); card.max=item.optString("max","200"); card.step=item.optString("step","1");
                 JSONArray sampleIndices = item.optJSONArray("sampleIndices");
                 if (sampleIndices != null) {
                     card.samples.clear();
@@ -1924,7 +1999,7 @@ public class MainActivity extends Activity {
         if (isDestroyed()) return;
         try {
             JSONObject project = new JSONObject();
-            project.put("version", 2);
+            project.put("version", 3);
             project.put("nextId", nextId);
             project.put("swing", swing);
             project.put("locked", locked);
@@ -1947,6 +2022,7 @@ public class MainActivity extends Activity {
                 item.put("id", card.id);
                 item.put("play", card.play);
                 item.put("set", card.set); item.put("name", card.name);
+                item.put("slide",card.slide); item.put("min",card.min); item.put("max",card.max); item.put("step",card.step);
                 JSONArray sampleIndices = new JSONArray();
                 for (int sample : card.samples) sampleIndices.put(sample);
                 item.put("sampleIndices", sampleIndices);
@@ -1981,17 +2057,41 @@ public class MainActivity extends Activity {
         scheduleHotRender(); // Refresh the baseline later; live output gains already changed above.
     }
 
-    private ImageButton headerButton(int icon, String description, View.OnClickListener action) {
-        ImageButton button = new ImageButton(this); button.setImageResource(icon);
-        button.setImageTintList(ColorStateList.valueOf(BLUE)); button.setBackgroundResource(selectableBorderless());
-        button.setPadding(dp(12), dp(12), dp(12), dp(12)); button.setContentDescription(description);
-        installHaptics(button, HAPTIC_ACTION); button.setOnClickListener(action); return button;
+    @Override public boolean onCreateOptionsMenu(Menu menu) {
+        undoMenu = menu.add(0,MENU_UNDO,0,"撤销").setIcon(icon(R.drawable.ic_undo,BLUE));
+        redoMenu = menu.add(0,MENU_REDO,1,"重做").setIcon(icon(R.drawable.ic_redo,BLUE));
+        editorMenu = menu.add(0,MENU_EDITOR,2,"编辑Loop").setIcon(icon(R.drawable.ic_edit,BLUE));
+        MenuItem settings = menu.add(0,MENU_SETTINGS,3,"设置").setIcon(icon(R.drawable.ic_settings,BLUE));
+        for (MenuItem item : new MenuItem[]{undoMenu,redoMenu,editorMenu,settings}) {
+            item.setContentDescription(item.getTitle());
+            item.setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+        }
+        editorMenu.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
+        return true;
+    }
+
+    @Override public boolean onPrepareOptionsMenu(Menu menu) {
+        updateHistoryButtons();
+        if (editorMenu != null) editorMenu.setVisible(drumPage).setEnabled(editable());
+        return super.onPrepareOptionsMenu(menu);
+    }
+
+    @Override public boolean onOptionsItemSelected(MenuItem item) {
+        int id = item.getItemId();
+        if (id == android.R.id.home && multiSelectMode) { exitMultiSelect(); return true; }
+        if (id == MENU_UNDO) { restoreHistory(false); return true; }
+        if (id == MENU_REDO) { restoreHistory(true); return true; }
+        if (id == MENU_EDITOR) { clearInput(); showLoopEditor(); return true; }
+        if (id == MENU_SETTINGS) {
+            clearInput(); startActivity(new Intent(this,SettingsActivity.class)); return true;
+        }
+        return super.onOptionsItemSelected(item);
     }
 
     private LoopSnapshot snapshot() { return LoopSnapshot.capture(cards, playMemory, waitMemory); }
 
     private void commitHistory() {
-        if (history == null || restoringHistory) return;
+        if (history == null || restoringHistory || sliderEditingId>=0) return;
         LoopSnapshot next = snapshot();
         Set<Long> before = new HashSet<>();
         for (LoopSnapshot.Card card : history.current().cards()) before.add(card.id());
@@ -2006,14 +2106,10 @@ public class MainActivity extends Activity {
     private void onNumericEdited() { onProjectEdited(); }
 
     private void updateHistoryButtons() {
-        if (undoButton == null || history == null) return;
+        if (undoMenu == null || history == null) return;
         boolean pending = !snapshot().equals(history.current());
-        undoButton.setVisibility(drumPage ? View.VISIBLE : View.GONE);
-        redoButton.setVisibility(drumPage ? View.VISIBLE : View.GONE);
-        undoButton.setEnabled(editable() && (pending || history.canUndo()));
-        redoButton.setEnabled(editable() && !pending && history.canRedo());
-        undoButton.setAlpha(undoButton.isEnabled() ? 1f : .38f);
-        redoButton.setAlpha(redoButton.isEnabled() ? 1f : .38f);
+        undoMenu.setVisible(drumPage).setEnabled(editable() && (pending || history.canUndo()));
+        redoMenu.setVisible(drumPage).setEnabled(editable() && !pending && history.canRedo());
     }
 
     private void restoreHistory(boolean redo) {
@@ -2050,6 +2146,7 @@ public class MainActivity extends Activity {
     }
 
     private void scheduleHotRender() {
+        if (sliderEditingId>=0 && (hotRenderTask!=null || hotRenderInFlight)) return;
         if (loopPlayer == null || backendExecutor == null) return;
         if (locked && playing) { renderPlanInvalid = true; return; }
         if (hotRenderTask != null) mainHandler.removeCallbacks(hotRenderTask);
@@ -2134,7 +2231,7 @@ public class MainActivity extends Activity {
             DrumLoopRenderer.RenderedLoop rendered = null;
             String failure = null;
             try {
-                LoopProgram program = new LoopProgram(commands);
+                LoopProgram program = LoopProgram.validate(commands);
                 final ArrayList<DrumLoopRenderer.Card> plan = new ArrayList<>();
                 for (int i=0; i<commands.size(); i++) {
                     LoopFormatCodec.Command c = commands.get(i);
@@ -2247,7 +2344,8 @@ public class MainActivity extends Activity {
         b.setCompoundDrawablesRelativeWithIntrinsicBounds(icon(playing ? R.drawable.ic_stop : R.drawable.ic_play, WHITE), null, null, null);
         b.setCompoundDrawablePadding(dp(4));
     }
-    private Drawable icon(int resource, int color) { Drawable d = getDrawable(resource).mutate(); d.setTint(color); return d; }
+    private Drawable icon(int resource, int color) { Drawable d = UiIcons.get(this,resource); d.setTint(color); return d; }
+    private void image(ImageView view, int resource) { view.setImageDrawable(UiIcons.get(this,resource)); }
     private GradientDrawable shape(int color, int radius) { GradientDrawable d = new GradientDrawable(); d.setColor(color); d.setCornerRadius(dp(radius)); return d; }
     private void divider(LinearLayout parent) { View line = new View(this); line.setBackgroundColor(LINE); parent.addView(line, lp(-1, 1)); }
     private int selectable() { TypedValue v = new TypedValue(); getTheme().resolveAttribute(android.R.attr.selectableItemBackground, v, true); return v.resourceId; }
@@ -2433,6 +2531,8 @@ public class MainActivity extends Activity {
                     CardItem item = new CardItem(stagedNextId++, command.play);
                     if (command.set) {
                         item.set = true; item.name = command.name; item.value = command.value;
+                        item.slide = command.hasRange();
+                        if (item.slide) { item.min=command.min; item.max=command.max; item.step=command.step; }
                     } else if (command.play) {
                         item.samples.clear();
                         for (int sample : command.samples) item.samples.add(sample - 1);

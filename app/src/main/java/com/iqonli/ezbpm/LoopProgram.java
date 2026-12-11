@@ -58,14 +58,30 @@ public final class LoopProgram {
         catch (IllegalArgumentException invalid) { throw new IllegalArgumentException(label + "：" + invalid.getMessage()); }
     }
 
-    public static void validate(List<LoopFormatCodec.Command> commands) {
+    public SliderRange range(LoopFormatCodec.Command command) {
+        return new SliderRange(control(command.min,command.name,0), control(command.max,command.name,0),
+                control(command.step,command.name,0));
+    }
+
+    private double control(String expression, String owner, int depth) {
+        if (depth > 128) throw new IllegalArgumentException("滑动条参数依赖过深");
+        return NumericExpression.evaluate(expression, name -> {
+            if (name.equals(owner)) throw new IllegalArgumentException("MIN/MAX/STEP 不能依赖当前变量：" + owner);
+            if (!definitions.containsKey(name)) throw new IllegalArgumentException("未定义变量：" + name);
+            return control(definitions.get(name),owner,depth+1);
+        });
+    }
+
+    public static LoopProgram validate(List<LoopFormatCodec.Command> commands) {
         LoopProgram program = new LoopProgram(commands);
         for (int i = 0; i < commands.size(); i++) {
             LoopFormatCodec.Command c = commands.get(i);
-            if (c.play || c.set) continue;
-            try { program.resolveWait(c); }
-            catch (IllegalArgumentException invalid) { throw error(i, invalid.getMessage()); }
+            try {
+                if (c.hasRange()) program.range(c);
+                else if (!c.play && !c.set) program.resolveWait(c);
+            } catch (IllegalArgumentException invalid) { throw error(i, invalid.getMessage()); }
         }
+        return program;
     }
 
     private static IllegalArgumentException error(int index, String message) {

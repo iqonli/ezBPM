@@ -366,6 +366,13 @@ public class MainActivity extends Activity {
         syncVisualUpdates();
     }
 
+    private void recordTap(long time) {
+        TapTempoEngine.Result result=tempoEngine.tap(time);
+        taps=result.acceptedTaps;setTapResult(result.isStable()?result.bpm:null);
+        tapUncertain=result.tempoChangePending;refreshTapValue();
+        if(beatMarks!=null)beatMarks.invalidate();
+    }
+
     private void buildTap() {
         FrameLayout tapSurface = new FrameLayout(this);
         tapSurface.setBackground(new RippleDrawable(ColorStateList.valueOf(0x182196F3), null, shape(WHITE, 0)));
@@ -379,14 +386,29 @@ public class MainActivity extends Activity {
         beatMarks = new BeatMarks(this);
         FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(-1, -1);
         cp.setMargins(dp(24), 0, dp(24), dp(88)); tapSurface.addView(center, cp);
-        tapSurface.setOnClickListener(v -> {
-            TapTempoEngine.Result result = tempoEngine.tap(SystemClock.elapsedRealtime());
-            taps = result.acceptedTaps;
-            setTapResult(result.isStable() ? result.bpm : null);
-            tapUncertain=result.tempoChangePending;
-            refreshTapValue();
-            beatMarks.invalidate();
-            performHaptic(v, HAPTIC_TAP);
+        final boolean[] touchClick={false},tracking={false};
+        tapSurface.setHapticFeedbackEnabled(true);
+        tapSurface.setOnClickListener(v->{
+            if(!touchClick[0]) { recordTap(SystemClock.uptimeMillis());TapSettings.feedback(v,"release"); }
+        });
+        tapSurface.setOnTouchListener((v,event)->{
+            switch(event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    tracking[0]=true;v.setPressed(true);
+                    if(TapSettings.onDown(this))recordTap(event.getEventTime());
+                    TapSettings.feedback(v,"press");break;
+                case MotionEvent.ACTION_UP:
+                    if(tracking[0]) {
+                        if(!TapSettings.onDown(this))recordTap(event.getEventTime());
+                        TapSettings.feedback(v,"release");
+                        touchClick[0]=true;v.performClick();touchClick[0]=false;
+                    }
+                    tracking[0]=false;v.setPressed(false);break;
+                case MotionEvent.ACTION_CANCEL:
+                case MotionEvent.ACTION_POINTER_DOWN:
+                    tracking[0]=false;v.setPressed(false);break;
+            }
+            return true;
         });
 
         LinearLayout dock = column(); dock.setPadding(dp(12), dp(8), dp(12), dp(8));
@@ -1282,6 +1304,9 @@ public class MainActivity extends Activity {
     }
     @Override protected void onResume(){
         super.onResume();
+        tempoEngine.setChangeRatio(TapSettings.tolerance(this));
+        tapUncertain=tempoEngine.tapChangePending();
+        refreshTapValue();
         feedbackResumed = true;
         syncCopyFeedback();
         requestHighestRefreshRate();
@@ -1798,7 +1823,7 @@ public class MainActivity extends Activity {
                     if (eventFrame >= from && eventFrame <= current) fired.add(eventFrame);
                 }
             }
-            if (!fired.isEmpty()) performHaptic(getWindow().getDecorView(), HAPTIC_CONFIRM);
+            if (!fired.isEmpty()) TapSettings.feedback(getWindow().getDecorView(), "loop");
         }
         lastVibrationElapsed = current;
     }

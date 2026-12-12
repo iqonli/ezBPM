@@ -41,6 +41,9 @@ public final class SettingsActivity extends Activity {
         body.addView(new View(this),new LinearLayout.LayoutParams(1,dp(16)));
         label(body,"by IQ Online Studio, github.com/iqonli/ezBPM. 本项目使用MIT许可证。",16);
         body.addView(new View(this),new LinearLayout.LayoutParams(1,dp(16)));
+        preference(body, "判定与振动").setOnClickListener(v -> {
+            feedback(v); startActivity(new Intent(this, TapSettingsActivity.class));
+        });
         preference(body, "Samples音量").setOnClickListener(v -> {
             feedback(v); startActivity(new Intent(this, SampleVolumeActivity.class));
         });

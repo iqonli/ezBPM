@@ -14,6 +14,13 @@ public final class TapTempoEngine {
 
     private static final int MAX_TEMPO_POINTS = 16;
 
+    private double changeRatio = TEMPO_CHANGE_RATIO;
+
+    public synchronized void setChangeRatio(double ratio) {
+        if(!Double.isFinite(ratio)||ratio<=0||ratio>1)throw new IllegalArgumentException("Invalid tolerance");
+        if(changeRatio!=ratio){changeRatio=ratio;suspectNormal=null;suspectSwing=null;}
+    }
+
     private Mode mode = Mode.NORMAL;
     private long lastTapMs = Long.MIN_VALUE;
     private int acceptedTaps;
@@ -55,6 +62,8 @@ public final class TapTempoEngine {
             bpm = previous;
         }
     }
+
+    public synchronized boolean tapChangePending() { return suspectNormal!=null || suspectSwing!=null; }
 
     public synchronized Mode getMode() {
         return mode;
@@ -103,7 +112,7 @@ public final class TapTempoEngine {
             append(points, next);
         } else {
             double baseline = median(points);
-            boolean outside = deviates(next, baseline, TEMPO_CHANGE_RATIO);
+            boolean outside = deviates(next, baseline, changeRatio);
             if (suspect == null) {
                 if (outside) suspect = next;
                 else append(points, next);
@@ -113,13 +122,13 @@ public final class TapTempoEngine {
                 append(points, next);
                 suspect = null;
             } else if ((suspect - baseline) * (next - baseline) < 0
-                    && !deviates((suspect + next) / 2.0, baseline, TEMPO_CHANGE_RATIO)) {
+                    && !deviates((suspect + next) / 2.0, baseline, changeRatio)) {
                 // A late/early middle tap changed two intervals but not their combined duration.
                 double repaired = (suspect + next) / 2.0;
                 append(points, repaired); append(points, repaired);
                 suspect = null;
             } else if ((suspect - baseline) * (next - baseline) > 0
-                    && Math.abs(next - suspect) / Math.min(next, suspect) <= TEMPO_CHANGE_RATIO) {
+                    && Math.abs(next - suspect) / Math.min(next, suspect) <= changeRatio) {
                 points.clear(); append(points, suspect); append(points, next);
                 suspect = null; changed = true;
             } else {

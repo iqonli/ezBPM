@@ -21,7 +21,7 @@ public final class TapSettingsActivity extends Activity {
         FocusLayout body=new FocusLayout(this);body.setPadding(dp(16),dp(16),dp(16),dp(16));
         LinearLayout page=new LinearLayout(this);page.setOrientation(LinearLayout.VERTICAL);
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.addView(body);
-        page.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        page.addView(scroll,new LinearLayout.LayoutParams(-1,-1));
         LinearLayout actions=new LinearLayout(this);actions.setPadding(dp(12),dp(8),dp(12),dp(8));
         Button preview=action("振动预览"),reset=action("恢复默认");
         actions.addView(preview,new LinearLayout.LayoutParams(0,-2,1));
@@ -32,7 +32,7 @@ public final class TapSettingsActivity extends Activity {
             TapSettings.prefs(this).edit().remove("down").remove("tolerance").remove("press").remove("release").remove("loop").apply();
             recreate();
         });
-        page.addView(actions,new LinearLayout.LayoutParams(-1,-2));setContentView(page);
+        setContentView(page);
         section(body,"设置Tap Tempo");
         LinearLayout timing=row(body,"判定");
         Button toggle=new Button(this);toggle.setAllCaps(false);toggle.setStateListAnimator(null);toggle.setElevation(0);
@@ -47,6 +47,7 @@ public final class TapSettingsActivity extends Activity {
         choice(body,"按下时振动","press");choice(body,"抬起时振动","release");
         body.addView(new View(this),new LinearLayout.LayoutParams(1,dp(24)));
         section(body,"设置Loop");choice(body,"PLAY卡片振动","loop");
+        body.addView(actions,new LinearLayout.LayoutParams(-1,-2));
     }
     private Button action(String text) {
         Button b=new Button(this);b.setText(text);b.setAllCaps(false);

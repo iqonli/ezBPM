@@ -10,7 +10,7 @@ import java.util.*;
 
 final class TapSettings {
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences("tap_feedback",Context.MODE_PRIVATE); }
-    static boolean onDown(Context c) { return prefs(c).getBoolean("down",false); }
+    static boolean onDown(Context c) { return prefs(c).getBoolean("down",true); }
     static double tolerance(Context c) { return Double.parseDouble(prefs(c).getString("tolerance","20"))/100.0; }
     static LinkedHashMap<String,Integer> effects() {
         TreeMap<String,Integer> available=new TreeMap<>();
@@ -28,7 +28,7 @@ final class TapSettings {
         }
         return result;
     }
-    static String selected(Context c,String key) { return prefs(c).getString(key,key.equals("press")?"NONE":"CONFIRM"); }
+    static String selected(Context c,String key) { return prefs(c).getString(key,key.equals("release")?"NONE":"CONFIRM"); }
     static void feedback(View v,String key) { play(v,selected(v.getContext(),key)); }
     static void play(View v,String name) {
         Integer effect=effects().get(name);
